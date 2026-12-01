@@ -2,21 +2,32 @@
   "name": "@payflow/backend",
   "private": true,
   "scripts": {
-    "dev": "pnpm build && pnpm start",
+    "dev": "pnpm --filter @payflow/backend... build && pnpm start",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:identity": "node --env-file-if-exists=../../.env --test test/identity.test.mjs",
+    "test:customers": "node --env-file-if-exists=../../.env --test test/customers.test.mjs",
+    "test:receivables": "node --env-file-if-exists=../../.env --test test/receivables.test.mjs test/analytics.test.mjs",
+    "seed:receivables": "node --env-file-if-exists=../../.env scripts/seed-receivables.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "@nestjs/swagger": "^11.2.0",
+    "@payflow/db": "workspace:*",
+    "better-auth": "^1.7.29",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "typescript": "~5.9.3"
-  }
+  },
+  "type": "module"
 }

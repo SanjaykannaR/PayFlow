@@ -1,7 +1,19 @@
 {
   "name": "@payflow/db",
   "private": true,
+  "type": "module",
+  "exports": {
+    "./schema": {
+      "types": "./src/schema.ts",
+      "default": "./dist/schema.js"
+    },
+    "./queries": {
+      "types": "./src/queries.ts",
+      "default": "./dist/queries.js"
+    }
+  },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "generate": "drizzle-kit generate",
     "migrate": "drizzle-kit migrate",
     "typecheck": "tsc --noEmit"

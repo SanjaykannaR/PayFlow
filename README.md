@@ -4,7 +4,7 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status:** Phase 1 is underway. The repository contains starter services, an initial PostgreSQL schema, and baseline CI configuration. Receivables features and the contest demo are planned.
+**Project status:** Identity, organization permissions, receivables, and the financial intelligence dashboard are implemented. The AI collections workflow and release verification are upcoming.
 
 ## What PayFlow AI is designed to do
 

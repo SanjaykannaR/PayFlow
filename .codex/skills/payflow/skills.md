@@ -85,3 +85,13 @@ Use the [PayFlow implementation checklist](../../../docs/todos.md) to track all 
 - Update the relevant items after each task. Check off an item only when the work and its applicable verification are complete.
 - Record the checks run, their results, and any failures or blockers under the relevant phase. Keep blocked and unverified items unchecked.
 - Review the current phase's checklist and report failed checks before proceeding to the next phase.
+
+## Vercel Web Interface Guidelines
+
+Review new and redesigned PayFlow screens with the [web-design-guidelines skill](https://github.com/vercel-labs/agent-skills).
+
+```sh
+npx skills use "https://github.com/vercel-labs/agent-skills" --skill "web-design-guidelines"
+```
+
+Read the full output and the bundled references/command.md from the supporting-files directory it returns. Review the changed UI files and report findings with file and line numbers. Use the existing DesignLang export in design-extract-output as a reference for typography, color, and spacing when it fits an original PayFlow screen.
