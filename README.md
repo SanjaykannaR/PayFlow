@@ -1,0 +1,78 @@
+# PayFlow AI
+
+**Autonomous Receivables and Financial Intelligence Platform**
+
+PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
+
+**Project status:** Phase 1 is underway. The repository contains the project brief, directory scaffold, and implementation checklist. Application code, local setup commands, and a live demo are pending.
+
+## What PayFlow AI is designed to do
+
+| Capability | What finance teams can do |
+| --- | --- |
+| Organizations and roles | Manage separate organizations, invite teammates, and control access by role. |
+| Customers and invoices | Manage billing contacts, issue INR invoices, and track due dates and outstanding balances. |
+| Payments and disputes | Record manual payments, allocate partial payments, and track invoice disputes through resolution. |
+| Receivables dashboard | See overdue balances, aging buckets, and invoices that need follow-up. |
+| Payment risk | See a rule-based score and the payment history or overdue balances that contributed to it. |
+| Cash flow forecasting | Estimate receivables inflows over 7, 30, and 60 days using due dates and historical payment delays. |
+| AI-assisted collections | Review a personalized reminder, approve its exact recipient and content, and track delivery. |
+| Audit trail | Review financial changes, AI tool calls, approval decisions, and delivery outcomes. |
+
+The first release focuses on INR invoices, manual payment recording, and email reminders. The forecast estimates incoming invoice payments and shows how disputed balances are treated.
+
+## Planned demo workflow
+
+1. A finance user issues an invoice, then records a partial payment.
+2. The invoice detail and dashboard reflect the remaining balance. The user can see the factors behind the customer's risk score and how outstanding invoices contribute to projected receipts.
+3. The collection agent uses authorized invoice and customer context to draft a reminder.
+4. An authorized reviewer checks the recipient and exact message, then approves the draft. Changes to the approved draft require fresh approval.
+5. A background worker checks approval and invoice eligibility before sending through a test email adapter. The audit history records the draft, approval, and delivery outcome.
+
+## Architecture and stack
+
+| Layer | Technology and responsibility |
+| --- | --- |
+| Frontend | Next.js, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, and Recharts for the workspace, forms, and analytics. |
+| API | NestJS modular monolith with Better Auth for sessions and organization-level role-based access control. The API owns business rules and exposes versioned, organization-scoped endpoints. |
+| Database | PostgreSQL and Drizzle ORM for memberships, customers, invoices, payment allocations, disputes, reminders, and audit events. |
+| Worker | Redis and BullMQ for asynchronous draft generation, approved delivery, and retries. PostgreSQL stores durable workflow state. |
+| AI service | Python, FastAPI, CrewAI, MCP, and the OpenAI API. The service accesses narrowly scoped read tools and returns drafts to the backend. |
+| Infrastructure and tests | Docker for local services, GitHub Actions for CI, and Jest, Vitest, Python tests, and Playwright for verification. |
+
+The API and worker run as separate processes from the same NestJS codebase. A separately deployed Python service handles AI drafting. The monorepo is planned to use pnpm workspaces for TypeScript and uv for Python.
+
+## Security and financial correctness
+
+- **Tenant isolation.** Check authenticated organization membership and role permissions at API, database access, worker, and MCP boundaries. Use tenant-scoped foreign keys for organization-owned records.
+- **Payment accuracy.** Store INR as integer paise. Apply payment allocations transactionally and use idempotency keys to prevent duplicate submissions.
+- **Human approval.** Give the agent read-only access to authorized business context. The backend validates the approved recipient and draft revision before dispatch and checks whether a payment or dispute has changed eligibility.
+- **Reliable retries.** Persist queued work and deduplicate operations. Reconcile uncertain email delivery outcomes before retrying.
+- **Traceability.** Record financial changes, AI runs, tool calls, approvals, and job outcomes. Keep credentials in environment variables and use synthetic data for tests and demos.
+
+## Repository layout
+
+The directory scaffold reserves these locations for implementation. GitHub displays directories once they contain tracked files.
+
+| Path | Purpose |
+| --- | --- |
+| `apps/frontend` | Next.js pages, features, and shared UI components |
+| `apps/backend` | NestJS API modules, BullMQ workers, and backend tests |
+| `services/ai` | FastAPI service, CrewAI workflows, MCP integration, and Python tests |
+| `packages/db` | Drizzle schema, migrations, and synthetic seed data |
+| `packages/api-client` | TypeScript client generated from the OpenAPI contract |
+| `infra/docker` | Dockerfiles and local Compose configuration |
+| `.github/workflows` | CI and deployment workflows |
+| `tests/e2e` | Playwright browser tests |
+| `docs` | Project checklist, architecture decisions, and runbooks |
+
+## Roadmap
+
+1. **Foundations** — workspace setup, initial schema and API contracts, Docker, and CI.
+2. **Identity and tenancy** — authentication, memberships, role permissions, and cross-tenant tests.
+3. **Receivables and disputes** — customers, invoices, partial payments, dispute tracking, and synthetic seed data.
+4. **Financial intelligence** — dashboard, aging views, explainable risk scores, and deterministic forecasts.
+5. **AI collections and audit** — MCP tools, draft review, approval, delivery, and audit history.
+6. **Release verification** — staging, setup documentation, automated checks, and contest demo.
+
+Track progress in the [implementation checklist](docs/todos.md). See [AGENTS.md](AGENTS.md) for the engineering requirements and milestone workflow.
