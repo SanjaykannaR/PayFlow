@@ -1,0 +1,20 @@
+{
+  "name": "@payflow/db",
+  "private": true,
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "migrate": "drizzle-kit migrate",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "drizzle-orm": "~0.45.0",
+    "pg": "^8.16.0",
+    "dotenv": "^17.0.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "~0.31.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "~5.9.3"
+  }
+}

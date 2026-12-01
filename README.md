@@ -4,7 +4,7 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status:** Phase 1 is underway. The repository contains the project brief, directory scaffold, and implementation checklist. Application code, local setup commands, and a live demo are pending.
+**Project status:** Phase 1 is underway. The repository contains starter services, an initial PostgreSQL schema, and baseline CI configuration. Receivables features and the contest demo are planned.
 
 ## What PayFlow AI is designed to do
 
@@ -40,7 +40,7 @@ The first release focuses on INR invoices, manual payment recording, and email r
 | AI service | Python, FastAPI, CrewAI, MCP, and the OpenAI API. The service accesses narrowly scoped read tools and returns drafts to the backend. |
 | Infrastructure and tests | Docker for local services, GitHub Actions for CI, and Jest, Vitest, Python tests, and Playwright for verification. |
 
-The API and worker run as separate processes from the same NestJS codebase. A separately deployed Python service handles AI drafting. The monorepo is planned to use pnpm workspaces for TypeScript and uv for Python.
+The API and worker run as separate processes from the same NestJS codebase. A separately deployed Python service handles AI drafting. The monorepo uses pnpm workspaces for TypeScript and uv for Python.
 
 ## Security and financial correctness
 
@@ -65,6 +65,10 @@ The directory scaffold reserves these locations for implementation. GitHub displ
 | `.github/workflows` | CI and deployment workflows |
 | `tests/e2e` | Playwright browser tests |
 | `docs` | Project checklist, architecture decisions, and runbooks |
+
+## Local development
+
+See the [local development runbook](docs/runbooks/local-development.md) for Docker dependencies, migrations, build commands, and service URLs.
 
 ## Roadmap
 

@@ -6,11 +6,20 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 - [x] Inspect the workspace and create the agreed project folder structure.
 - [x] Document requirements and milestones in AGENTS.md.
-- [ ] Initialize the pnpm workspace and Python project with setup commands and lockfiles.
-- [ ] Document architecture decisions for tenant isolation, money, job idempotency, and AI approvals.
-- [ ] Define the initial PostgreSQL schema and versioned OpenAPI contracts.
-- [ ] Set up Docker Compose, environment templates, health checks, and GitHub Actions.
-- [ ] Verify local startup, fresh database migrations, and baseline CI.
+- [x] Initialize the pnpm workspace and Python project with setup commands and lockfiles.
+- [x] Document architecture decisions for tenant isolation, money, job idempotency, and AI approvals.
+- [x] Define the initial PostgreSQL schema and versioned OpenAPI contracts.
+- [x] Set up Docker Compose, environment templates, health checks, and GitHub Actions.
+- [x] Verify local startup and the initial database migration.
+- [ ] Confirm the baseline workflow passes on GitHub Actions.
+
+### Phase 1 verification
+
+- Frozen pnpm install, locked uv sync, production builds, and TypeScript checks passed.
+- Docker Compose reported PostgreSQL and Redis healthy. The initial migration applied and a second run succeeded. PostgreSQL confirmed the organizations table exists.
+- HTTP smoke checks passed for the frontend, NestJS health, OpenAPI JSON, and FastAPI health.
+- The first pnpm install flagged dependency build scripts. Explicit esbuild and telemetry-script settings resolved it. The first migration omitted the PostgreSQL namespace. Exporting the Drizzle schema and regenerating the migration resolved it.
+- GitHub Actions is configured and remains pending its first hosted run.
 
 ## Phase 2 — Identity and tenancy
 

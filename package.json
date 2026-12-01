@@ -1,0 +1,16 @@
+{
+  "name": "payflow",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "dev:frontend": "pnpm --filter @payflow/frontend dev",
+    "dev:backend": "pnpm --filter @payflow/backend dev",
+    "db:generate": "pnpm --filter @payflow/db generate",
+    "db:migrate": "pnpm --filter @payflow/db migrate"
+  }
+}

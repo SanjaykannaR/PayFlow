@@ -1,0 +1,45 @@
+name: Baseline checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: payflow_ci_only
+      DATABASE_URL: postgresql://payflow:payflow_ci_only@127.0.0.1:5432/payflow
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: npm install --global pnpm@11.25.0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --locked --project services/ai
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: docker compose up -d --wait
+      - run: pnpm db:migrate
+      - run: pnpm db:migrate
+      - name: Check service health and OpenAPI
+        run: |
+          pnpm --filter @payflow/backend start &
+          pnpm --filter @payflow/frontend start &
+          uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ | grep -F 'PayFlow AI' > /dev/null
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/api/v1/health | grep -F '"status":"ok"'
+          curl --fail --silent --show-error http://127.0.0.1:3001/api/v1/docs-json | grep -F '/api/v1/health'
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | grep -F '"status":"ok"'
+      - name: Stop local dependencies
+        if: always()
+        run: docker compose down -v
