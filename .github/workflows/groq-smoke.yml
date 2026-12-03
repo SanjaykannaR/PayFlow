@@ -1,4 +1,4 @@
-name: Live Groq drafting
+name: Release demo with live Groq
 
 on:
   workflow_dispatch:
@@ -15,8 +15,12 @@ jobs:
     env:
       POSTGRES_PASSWORD: payflow_ci_only
       DATABASE_URL: postgresql://payflow:payflow_ci_only@127.0.0.1:5432/payflow
+      REDIS_URL: redis://127.0.0.1:6379
       BETTER_AUTH_URL: http://127.0.0.1:3001
       FRONTEND_ORIGIN: http://127.0.0.1:3000
+      TEST_FRONTEND_URL: http://127.0.0.1:3000
+      TEST_MAILPIT_URL: http://127.0.0.1:8025
+      NEXT_TELEMETRY_DISABLED: "1"
       SMTP_URL: smtp://127.0.0.1:1025
       IDENTITY_EMAIL_FROM: payflow@example.test
     steps:
@@ -40,23 +44,30 @@ jobs:
       - run: python -m pip install uv
       - run: pnpm install --frozen-lockfile
       - run: uv sync --locked --project services/ai
-      - run: pnpm --filter '@payflow/backend...' build
-      - run: docker compose up -d --wait postgres mailpit
+      - run: pnpm --filter @payflow/backend exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: docker compose up -d --wait
       - run: pnpm db:migrate
-      - name: Generate and verify a synthetic reminder
+      - name: Verify the demo in Chromium and Mailpit
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           PAYFLOW_TEST_LIVE_GROQ: "1"
           OTEL_SDK_DISABLED: "true"
         run: |
           export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          export DEMO_OWNER_PASSWORD="$(openssl rand -hex 24)"
           pnpm --filter @payflow/backend start &
           backend_pid=$!
+          pnpm --filter @payflow/frontend start &
+          frontend_pid=$!
           uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
           ai_pid=$!
-          trap 'kill "$backend_pid" "$ai_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$backend_pid" "$frontend_pid" "$ai_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/api/v1/health > /dev/null
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ > /dev/null
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health > /dev/null
+          pnpm --filter @payflow/backend seed:receivables
+          pnpm --filter @payflow/backend seed:receivables
           pnpm --filter @payflow/backend test:collections:live
       - name: Stop disposable test services
         if: always()

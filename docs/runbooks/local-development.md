@@ -54,9 +54,18 @@ Start the frontend and set `TEST_FRONTEND_URL` to its origin before running the 
 
 Run `pnpm --filter @payflow/backend test:customers` with the built backend running against the same disposable database and Mailpit. The customer suite checks validation, role and tenant boundaries, and cursor pagination.
 
-## Live Groq drafting check
+## Release demo with live Groq
 
-The **Live Groq drafting** GitHub Actions workflow uses the `GROQ_API_KEY` Actions secret and runs against disposable PostgreSQL and Mailpit services. Push the code to `codex/groq-smoke` to trigger it while the workflow is on a development branch. The Actions UI can dispatch the workflow once it is available on the default branch. The check creates a synthetic invoice through the authenticated API, waits for a saved draft, and verifies that replaying the submission reuses the run.
+The **Release demo with live Groq** GitHub Actions workflow uses the `GROQ_API_KEY` Actions secret and disposable PostgreSQL, Redis, and Mailpit services. Push the release candidate to `codex/groq-smoke` to trigger it from a development branch. The Actions UI can dispatch the workflow once it is available on the default branch. The test seeds demo data twice, issues a synthetic invoice, records a partial payment, and checks the updated balance in the desktop workspace. Chromium approves the generated draft and queues delivery in the mobile invoice view. Mailpit verifies exactly one email with the approved subject and body.
+
+To run the same check locally, start the three applications and Docker services as above and set `TEST_FRONTEND_URL` and `TEST_MAILPIT_URL` to their loopback origins. Start the Python service with `GROQ_API_KEY` in its environment. Use a disposable database for this test.
+
+```sh
+pnpm --filter @payflow/backend exec playwright install chromium
+PAYFLOW_TEST_LIVE_GROQ=1 pnpm --filter @payflow/backend test:collections:live
+```
+
+On PowerShell, set `$env:PAYFLOW_TEST_LIVE_GROQ = '1'` before the test command. If a run fails, check the migration and service health steps first. For a drafting failure, inspect the run history and verify Groq credentials and quota. For a delivery failure, check Redis and Mailpit. Reconcile an uncertain delivery using its Message-ID before attempting another send. To reset a disposable local run, stop the apps and run `docker compose down`; use `docker compose down -v` only to discard the disposable test volumes.
 
 ## Phase 3 receivables
 

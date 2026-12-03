@@ -84,7 +84,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [x] Queue approved email with idempotency and reconcile uncertain delivery outcomes.
 - [x] Recheck the persisted actor's current tenant membership and role when a BullMQ job executes. Test revoked permissions and cross-tenant jobs.
 - [x] Add AI execution history and audit trails for tool calls, approvals, and delivery.
-- [ ] Test approval invalidation, paid and disputed invoice handling, duplicate-send prevention, and delivery with the test mail adapter.
+- [x] Test approval invalidation, paid and disputed invoice handling, duplicate-send prevention, and delivery with the test mail adapter.
 
 ### Phase 5 verification
 
@@ -92,10 +92,12 @@ Work through one phase at a time. Record verification results, failures, and blo
 - FastAPI reads receivables and saves drafts through MCP. CrewAI uses Groq for generation. The Python suite and FastAPI health check passed on [hosted CI](https://github.com/SanjaykannaR/PayFlow/actions/runs/47032901612). A direct Groq request generated reminder text with synthetic input.
 - The organization API can submit collection runs and read their status. The PostgreSQL integration test passed for concurrent idempotent submissions, reconciliation after a lost drafting response, upstream failure, and tenant and role enforcement. Migrations applied twice.
 - The [live Groq drafting workflow passed](https://github.com/SanjaykannaR/PayFlow/actions/runs/47034317912). A synthetic invoice submitted through NestJS produced a saved reminder through FastAPI, CrewAI, Groq, and MCP. The test verified the recipient, draft revision, and idempotent replay.
-- Local approval verification passed against disposable PostgreSQL. The invoice page rendered the recipient and approval controls, and the API tests covered concurrent approval retries, stale revisions, billing email changes and reversions, ineligible invoices, tenant isolation, and role enforcement. The migration applied twice, and the frontend production build passed with Webpack after the Turbopack build stalled. Hosted CI for approval is pending.
-- The delivery-state test passed against disposable PostgreSQL with an injected mail adapter. It covers concurrent duplicate submissions, cross-tenant jobs, role revocation, paid and disputed invoices, invalidated approvals, and recovery from ambiguous or interrupted delivery. The hosted baseline suite also exercises Redis, BullMQ, and delivery to Mailpit.
+- Local approval verification passed against disposable PostgreSQL. The invoice page rendered the recipient and approval controls, and the API tests covered concurrent approval retries, stale revisions, billing email changes and reversions, ineligible invoices, tenant isolation, and role enforcement. The migration applied twice, and the frontend production build passed with Webpack after the Turbopack build stalled locally.
+- Phase 5 passed [Baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47038066073) and [Live Groq drafting](https://github.com/SanjaykannaR/PayFlow/actions/runs/47038066077) at `c9f678c`. Baseline verified one approved email reached Mailpit through Redis and BullMQ, along with concurrent duplicate submissions, cross-tenant jobs, role revocation, paid and disputed invoices, invalidated approvals, and recovery from ambiguous or interrupted delivery. The live test generated and saved a synthetic reminder through Groq.
 
 ## Phase 6 — Release verification and contest demo
+
+- The hosted release demo uses a fresh stack on GitHub Actions with a seeded synthetic dataset. A persistent staging deployment remains open until a hosting target is selected.
 
 - [ ] Deploy staging and load synthetic demo data.
 - [ ] Document setup, migrations, seeding, test commands, and recovery.

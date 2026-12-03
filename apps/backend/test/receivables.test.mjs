@@ -77,14 +77,31 @@ async function createInvoice(prefix, cookie, customerId, number, issued = true) 
   return created.id;
 }
 
-test("live Groq drafts and saves a reminder through the organization API", {
-  skip: process.env.PAYFLOW_TEST_LIVE_GROQ !== "1", timeout: 120_000,
+test("live Groq release demo issues an invoice, records a partial payment, and delivers one approved reminder", {
+  skip: process.env.PAYFLOW_TEST_LIVE_GROQ !== "1", timeout: 180_000,
 }, async () => {
+  const frontend = process.env.TEST_FRONTEND_URL;
+  const mailpitOrigin = process.env.TEST_MAILPIT_URL;
+  for (const url of [origin, frontend, mailpitOrigin]) {
+    assert.ok(url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),
+      "Run the release demo against loopback services with a disposable database and Mailpit");
+  }
+  const { chromium } = await import("playwright");
   await fixture(async ({ pool, cookie, prefix }) => {
-    const recipient = "billing@example.test";
+    const recipient = `release-${randomUUID()}@example.test`;
     const customer = await (await call(`${prefix}/customers`, 201, { method: "POST", cookie,
       body: { name: "Synthetic Machine Parts", email: recipient } })).json();
     const invoiceId = await createInvoice(prefix, cookie, customer.id, "LIVE-GROQ-1");
+    const invoicePath = `${prefix}/invoices/${invoiceId}`;
+    const analytics = async () => (await (await call(`${prefix}/analytics/receivables`, 200, { cookie })).json()).totals.outstanding;
+    assert.deepEqual(await analytics(), { amountPaise: "30003", count: 1 });
+    await call(`${prefix}/payments/record`, 201, { method: "POST", cookie,
+      headers: { "Idempotency-Key": randomUUID() }, body: { receivedOn: new Date().toISOString().slice(0, 10), amountPaise: "10000",
+        allocations: [{ invoiceId, amountPaise: "10000" }] } });
+    const invoice = await (await call(invoicePath, 200, { cookie })).json();
+    assert.equal(invoice.balancePaise, "20003");
+    assert.deepEqual(await analytics(), { amountPaise: "20003", count: 1 });
+
     const headers = { "Idempotency-Key": randomUUID() };
     const submission = { method: "POST", cookie, headers, body: { invoiceId } };
     const { runId } = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
@@ -103,6 +120,64 @@ test("live Groq drafts and saves a reminder through the organization API", {
     assert.ok(rows[0].body.trim());
     const replay = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
     assert.equal(replay.runId, runId);
+
+    const mailpit = new URL("/api/v1/search", mailpitOrigin);
+    mailpit.searchParams.set("query", `to:${recipient}`);
+    async function inbox() {
+      const response = await fetch(mailpit);
+      assert.equal(response.status, 200);
+      return (await response.json()).messages ?? [];
+    }
+    assert.equal((await inbox()).length, 0);
+    await call(`/api/auth/organization/set-active`, 200, { method: "POST", cookie, body: { organizationId: orgId } });
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext({ baseURL: frontend, viewport: { width: 1440, height: 900 } });
+      const separator = cookie.indexOf("=");
+      await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: frontend, httpOnly: true }]);
+      const page = await context.newPage();
+      await page.goto("/workspace");
+      await page.getByRole("heading", { name: "Receivables Overview" }).waitFor();
+      const outstanding = page.locator('[data-tone="outstanding"]');
+      await outstanding.getByText("₹200.03", { exact: true }).waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const workspace = `/workspace/invoices?invoice=${invoiceId}`;
+      await page.goto(workspace);
+      const review = page.getByRole("form", { name: "Review reminder draft" });
+      await review.getByText(recipient, { exact: false }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        "The mobile invoice page must fit its viewport");
+      assert.equal(await review.getByRole("button", { name: "Queue approved email" }).count(), 0);
+      const [approved] = await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname === `${prefix}/reminder-drafts/${status.draftId}/approve`),
+        review.getByRole("button", { name: "Approve revision" }).click(),
+      ]);
+      assert.equal(approved.status(), 200);
+      assert.equal((await approved.json()).revision, 1);
+      assert.equal((await inbox()).length, 0, "Approval should not send mail");
+      const [queued] = await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname === `${prefix}/reminder-drafts/${status.draftId}/send`),
+        review.getByRole("button", { name: "Queue approved email" }).click(),
+      ]);
+      assert.equal(queued.status(), 202);
+      const { deliveryId } = await queued.json();
+      const deliveryPath = `${prefix}/reminder-deliveries/${deliveryId}`;
+      let delivery;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        delivery = await (await call(deliveryPath, 200, { cookie })).json();
+        if (!["queued", "sending"].includes(delivery.status)) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      assert.equal(delivery.status, "sent");
+      const messages = await inbox();
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].Subject, rows[0].subject);
+      const message = await fetch(new URL(`/api/v1/message/${messages[0].ID}`, mailpitOrigin));
+      assert.equal(message.status, 200);
+      assert.equal((await message.json()).Text.trim(), rows[0].body.trim());
+      await page.reload();
+      await review.getByText("Delivery sent", { exact: true }).waitFor();
+    } finally { await browser.close(); }
   });
 });
 
