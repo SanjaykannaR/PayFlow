@@ -3,11 +3,13 @@ import { notFound, redirect } from "next/navigation";
 import { authQuery, backendQuery } from "../../auth-server";
 import type { Customer } from "../customers/customer-manager";
 import { InvoiceActions } from "./invoice-actions";
+import { CollectionHistory, GenerateReminder, ReminderReview, type CollectionRun, type ReminderDraft } from "./reminder-review";
 import { rupees, type Dispute, type Invoice, type Page, type Payment } from "./receivables";
 
 const path = "/workspace/invoices";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Search = { after?: string; invoice?: string; dispute?: string; paymentsAfter?: string; disputesAfter?: string; new?: string };
+type Search = { after?: string; invoice?: string; dispute?: string; paymentsAfter?: string; disputesAfter?: string;
+  remindersAfter?: string; runsAfter?: string; new?: string };
 
 function href(search: Search) {
   const query = new URLSearchParams();
@@ -37,7 +39,7 @@ async function customerOptions(prefix: string) {
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<Search> }) {
   const selection = await searchParams;
-  for (const key of ["after", "invoice", "dispute", "paymentsAfter", "disputesAfter"] as const) {
+  for (const key of ["after", "invoice", "dispute", "paymentsAfter", "disputesAfter", "remindersAfter", "runsAfter"] as const) {
     if (selection[key] !== undefined && !uuid.test(selection[key])) redirect(path);
   }
   const response = await authQuery("get-session");
@@ -58,12 +60,16 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const activeRole: string = role.ok ? (await role.json()).role : "";
   const editable = activeRole.split(",").some((entry) => entry === "owner" || entry === "admin");
   const invoice = selection.invoice ? await read<Invoice>(`${prefix}/invoices/${selection.invoice}`) : null;
-  const [customers, payments, disputes, dispute] = await Promise.all([
+  const [customers, payments, disputes, dispute, reminders, runs] = await Promise.all([
     editable && (selection.new || invoice?.status === "draft") ? customerOptions(prefix) : [],
     invoice?.status === "issued" ? read<Page<Payment>>(`${prefix}/payments?invoiceId=${invoice.id}${selection.paymentsAfter ? `&after=${selection.paymentsAfter}` : ""}`) : null,
     invoice?.status === "issued" ? read<Page<Dispute>>(`${prefix}/disputes?invoiceId=${invoice.id}${selection.disputesAfter ? `&after=${selection.disputesAfter}` : ""}`) : null,
     invoice && selection.dispute
       ? read<Dispute & { invoiceId: string }>(`${prefix}/disputes/${selection.dispute}`) : null,
+    editable && invoice?.status === "issued" ? read<Page<ReminderDraft>>(
+      `${prefix}/reminder-drafts?invoiceId=${invoice.id}${selection.remindersAfter ? `&after=${selection.remindersAfter}` : ""}`) : null,
+    editable && invoice?.status === "issued" ? read<Page<CollectionRun>>(
+      `${prefix}/collection-runs?invoiceId=${invoice.id}${selection.runsAfter ? `&after=${selection.runsAfter}` : ""}`) : null,
   ]);
   if (dispute && dispute.invoiceId !== invoice?.id) notFound();
 
@@ -95,6 +101,24 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         disputeLinks={Object.fromEntries(disputes?.items.map(({ id }) => [id, href({ ...selection, dispute: id })]) ?? [])}
         paymentNext={payments?.nextCursor ? href({ ...selection, paymentsAfter: payments.nextCursor }) : null}
         disputeNext={disputes?.nextCursor ? href({ ...selection, disputesAfter: disputes.nextCursor }) : null} />}
+      {invoice && reminders && <section className="grid gap-4" aria-labelledby="invoice-reminders">
+        <h2 id="invoice-reminders" className="text-xl font-semibold">Payment reminders</h2>
+        {invoice.balancePaise !== "0" && <GenerateReminder key={`${orgId}:${invoice.id}`} prefix={prefix} invoiceId={invoice.id} />}
+        {!reminders.items.length && <p>No reminder drafts on this page.</p>}
+        {reminders.items.map((draft) => <ReminderReview key={`${draft.id}:${draft.revision}`} draft={draft} prefix={prefix} />)}
+        {(selection.remindersAfter || reminders.nextCursor) && <nav className="flex gap-4 text-blue-800" aria-label="Reminder pages">
+          {selection.remindersAfter && <Link href={href({ ...selection, remindersAfter: undefined })}>First page</Link>}
+          {reminders.nextCursor && <Link href={href({ ...selection, remindersAfter: reminders.nextCursor })}>Next page</Link>}
+        </nav>}
+        {runs && (runs.items.length > 0 || selection.runsAfter) && <div className="grid gap-2">
+          <h3 className="font-semibold">AI execution history</h3>
+          {runs.items.map((run) => <CollectionHistory key={`${run.id}:${run.status}`} run={run} prefix={prefix} />)}
+          {(selection.runsAfter || runs.nextCursor) && <nav className="flex gap-4 text-blue-800" aria-label="AI run pages">
+            {selection.runsAfter && <Link href={href({ ...selection, runsAfter: undefined })}>First page</Link>}
+            {runs.nextCursor && <Link href={href({ ...selection, runsAfter: runs.nextCursor })}>Next page</Link>}
+          </nav>}
+        </div>}
+      </section>}
     </section>
   );
 }

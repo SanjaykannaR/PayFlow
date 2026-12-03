@@ -79,18 +79,21 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 - The [collections contract](architecture/collections.md) defines the MCP tools, approval and delivery transitions, and audit requirements.
 
-- [ ] Connect FastAPI and CrewAI to tenant-scoped MCP tools for receivables context and reminder drafting.
-- [ ] Build reminder review and human approval for the exact recipient and draft revision.
-- [ ] Queue approved email with idempotency and reconcile uncertain delivery outcomes.
-- [ ] Recheck the persisted actor's current tenant membership and role when a BullMQ job executes. Test revoked permissions and cross-tenant jobs.
-- [ ] Add AI execution history and audit trails for tool calls, approvals, and delivery.
+- [x] Connect FastAPI and CrewAI to tenant-scoped MCP tools for receivables context and reminder drafting.
+- [x] Build reminder review and human approval for the exact recipient and draft revision.
+- [x] Queue approved email with idempotency and reconcile uncertain delivery outcomes.
+- [x] Recheck the persisted actor's current tenant membership and role when a BullMQ job executes. Test revoked permissions and cross-tenant jobs.
+- [x] Add AI execution history and audit trails for tool calls, approvals, and delivery.
 - [ ] Test approval invalidation, paid and disputed invoice handling, duplicate-send prevention, and delivery with the test mail adapter.
 
 ### Phase 5 verification
 
 - The NestJS MCP endpoint and database migration are implemented. The disposable PostgreSQL integration test passed for capability expiry, role changes, tenant isolation, paid invoice rejection, and concurrent draft retries. Migrations applied twice.
 - FastAPI reads receivables and saves drafts through MCP. CrewAI uses Groq for generation. The Python suite and FastAPI health check passed on [hosted CI](https://github.com/SanjaykannaR/PayFlow/actions/runs/47032901612). A direct Groq request generated reminder text with synthetic input.
-- The organization API can submit collection runs and read their status. The PostgreSQL integration test passed for concurrent idempotent submissions, reconciliation after a lost drafting response, upstream failure, and tenant and role enforcement. Migrations applied twice. The live FastAPI and Groq drafting flow still needs end-to-end verification, so the first Phase 5 item remains open.
+- The organization API can submit collection runs and read their status. The PostgreSQL integration test passed for concurrent idempotent submissions, reconciliation after a lost drafting response, upstream failure, and tenant and role enforcement. Migrations applied twice.
+- The [live Groq drafting workflow passed](https://github.com/SanjaykannaR/PayFlow/actions/runs/47034317912). A synthetic invoice submitted through NestJS produced a saved reminder through FastAPI, CrewAI, Groq, and MCP. The test verified the recipient, draft revision, and idempotent replay.
+- Local approval verification passed against disposable PostgreSQL. The invoice page rendered the recipient and approval controls, and the API tests covered concurrent approval retries, stale revisions, billing email changes and reversions, ineligible invoices, tenant isolation, and role enforcement. The migration applied twice, and the frontend production build passed with Webpack after the Turbopack build stalled. Hosted CI for approval is pending.
+- The delivery-state test passed against disposable PostgreSQL with an injected mail adapter. It covers concurrent duplicate submissions, cross-tenant jobs, role revocation, paid and disputed invoices, invalidated approvals, and recovery from ambiguous or interrupted delivery. The hosted baseline suite also exercises Redis, BullMQ, and delivery to Mailpit.
 
 ## Phase 6 — Release verification and contest demo
 

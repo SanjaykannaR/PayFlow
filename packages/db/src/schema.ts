@@ -196,4 +196,68 @@ export const reminderDrafts = payflow.table("reminder_drafts", {
   unique("reminder_draft_run_unique").on(table.organizationId, table.runId),
 ]);
 
+export const reminderDraftHistory = payflow.table("reminder_draft_history", {
+  organizationId: uuid("organization_id").notNull(),
+  draftId: uuid("draft_id").notNull(),
+  revision: integer().notNull(),
+  recipient: varchar({ length: 254 }).notNull(),
+  subject: varchar({ length: 200 }).notNull(),
+  body: varchar({ length: 4000 }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.draftId, table.revision] }),
+  foreignKey({ name: "reminder_history_draft_tenant_fk", columns: [table.organizationId, table.draftId],
+    foreignColumns: [reminderDrafts.organizationId, reminderDrafts.id] }),
+]);
+
+export const reminderApprovals = payflow.table("reminder_approvals", {
+  organizationId: uuid("organization_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  draftId: uuid("draft_id").notNull(),
+  revision: integer().notNull(),
+  recipient: varchar({ length: 254 }).notNull(),
+  subject: varchar({ length: 200 }).notNull(),
+  body: varchar({ length: 4000 }).notNull(),
+  actorId: text("actor_id").notNull(),
+  invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("reminder_approval_revision_unique").on(table.organizationId, table.draftId, table.revision),
+  foreignKey({ name: "reminder_approval_draft_tenant_fk", columns: [table.organizationId, table.draftId],
+    foreignColumns: [reminderDrafts.organizationId, reminderDrafts.id] }),
+]);
+
+export const deliveryStatuses = ["queued", "sending", "sent", "failed", "blocked", "uncertain"] as const;
+
+export const reminderDeliveries = payflow.table("reminder_deliveries", {
+  organizationId: uuid("organization_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  approvalId: uuid("approval_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  status: text({ enum: deliveryStatuses }).notNull().default("queued"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("reminder_delivery_approval_unique").on(table.organizationId, table.approvalId),
+  unique("reminder_delivery_key_unique").on(table.organizationId, table.idempotencyKey),
+  index("reminder_delivery_queue_idx").on(table.status, table.updatedAt),
+  check("reminder_delivery_status_check", sql`${table.status} in ('queued', 'sending', 'sent', 'failed', 'blocked', 'uncertain')`),
+  foreignKey({ name: "reminder_delivery_approval_tenant_fk", columns: [table.organizationId, table.approvalId],
+    foreignColumns: [reminderApprovals.organizationId, reminderApprovals.id] }),
+]);
+
+export const reminderDeliveryAttempts = payflow.table("reminder_delivery_attempts", {
+  organizationId: uuid("organization_id").notNull(),
+  deliveryId: uuid("delivery_id").notNull(),
+  messageId: text("message_id").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.deliveryId] }),
+  foreignKey({ name: "reminder_attempt_delivery_tenant_fk", columns: [table.organizationId, table.deliveryId],
+    foreignColumns: [reminderDeliveries.organizationId, reminderDeliveries.id] }),
+]);
+
 export * from "./identity.js";

@@ -22,12 +22,16 @@ Routes are relative to `/api/v1/orgs/{orgId}`. Require an owner or admin session
 | Method and path | Input | Success |
 | --- | --- | --- |
 | POST `/collection-runs` | `{invoiceId}` and UUID `Idempotency-Key` | 202 with `{runId}` |
+| GET `/collection-runs` | Optional `invoiceId`, `limit`, and `after` | 200 with `{items,nextCursor}` and run state |
 | GET `/collection-runs/{runId}` | No body | 200 with `{runId,invoiceId,draftId,status}` |
+| GET `/collection-runs/{runId}/history` | Optional `limit` and `after` | 200 with paginated redacted run, tool, approval, and delivery events |
 | GET `/reminder-drafts` | Optional `invoiceId`, `limit`, and `after` | 200 with drafts |
 | GET `/reminder-drafts/{draftId}` | No body | 200 with `{id,invoiceId,runId,revision,recipient,subject,body,status}` |
 | PATCH `/reminder-drafts/{draftId}` | `{revision,subject,body}` | 200 with the revised draft |
 | POST `/reminder-drafts/{draftId}/approve` | `{revision}` | 200 with `{approvalId,revision}` |
 | POST `/reminder-drafts/{draftId}/send` | `{approvalId}` and UUID `Idempotency-Key` | 202 with `{deliveryId}` |
+| GET `/reminder-deliveries/{deliveryId}` | No body | 200 with `{deliveryId,status,messageId,updatedAt}` |
+| POST `/reminder-deliveries/{deliveryId}/reconcile` | `{result,evidence}` with `delivered` or `not_delivered` and a 1–120 character provider reference | 200 with `{deliveryId,status}` |
 
 Use the existing JSON error envelope. Invalid arguments return 400, missing credentials 401, insufficient permissions 403, tenant-scoped missing resources 404, and stale revisions, ineligible invoices, or conflicting idempotent requests 409.
 
@@ -36,7 +40,9 @@ Run submission reserves the key before calling the FastAPI service at `COLLECTIO
 ## State and delivery
 
 - Persist revisions and approvals with tenant-scoped foreign keys. An approval binds the tenant, revision, exact recipient, subject, body, and human approver. Editing an unqueued draft creates a new revision and invalidates its approval. Recipient changes also require a new approval.
+- In the invoice workspace, owners and admins can review the recipient and content, edit a draft, and approve its saved revision. A billing email change invalidates the current approval even if the customer later reverts to the previous address. Save a new revision to bind the current email before approving again. Approval also checks that an issued invoice still has a balance and has no active dispute.
 - Scope idempotency keys to the tenant and operation. Persist a unique delivery record per approved revision. Persist the intent before enqueueing so the queue handoff can be retried using the delivery UUID as a stable job ID.
 - Delivery states are `queued`, `sending`, `sent`, `failed`, `blocked`, and `uncertain`. Before dispatch, verify the persisted sending actor still has an owner or admin role, the approval matches the current revision and recipient, and the invoice remains eligible. A failed check moves the delivery to `blocked`.
 - Reuse the delivery UUID as the provider idempotency key where supported. After an ambiguous outcome, mark delivery `uncertain` and reconcile with the provider before retrying. Without reconciliation evidence, hold the delivery for review.
+- SMTP uses a stable Message-ID for provider lookup. It does not offer an idempotency guarantee. The database holds the queue intent and permits one SMTP attempt per approval. A negative SMTP reply marks the attempt failed. A connection loss or interrupted worker marks it uncertain and holds it for reconciliation. An operator confirms the outcome with a provider evidence reference. Sending again after confirmed non-delivery requires an edited, newly approved revision.
 - Persist AI runs, tool outcomes, draft revisions, approvals, delivery attempts, and audit events with tenant and actor identifiers. Keep capability credentials, message content, and recipient addresses out of audit metadata. Restrict access to stored drafts through the same tenant and role checks.

@@ -1,10 +1,15 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, HttpException,
   Module, Post, Res, type DynamicModule } from "@nestjs/common";
 import { ApiExcludeController } from "@nestjs/swagger";
-import type { Identity } from "../identity/tenant-access.js";
+import { TenantAccess, type Identity } from "../identity/tenant-access.js";
 import { object } from "../receivables/input.js";
 import { CollectionRunsController } from "./collection-runs.controller.js";
 import { CollectionsService } from "./collections.service.js";
+import { DeliveryController } from "./delivery.controller.js";
+import { DeliveryQueue } from "./delivery.queue.js";
+import { DeliveryService } from "./delivery.service.js";
+import { RemindersController } from "./reminders.controller.js";
+import { RemindersService } from "./reminders.service.js";
 
 const protocolVersion = "2025-06-18";
 const tools = [
@@ -72,10 +77,13 @@ class CollectionsMcpController {
   }
 }
 
-@Module({ controllers: [CollectionRunsController, CollectionsMcpController] })
+@Module({ controllers: [CollectionRunsController, CollectionsMcpController, RemindersController, DeliveryController] })
 export class CollectionsModule {
   static register(identity: Identity): DynamicModule {
+    const deliveries = new DeliveryService(identity);
     return { module: CollectionsModule,
-      providers: [{ provide: CollectionsService, useValue: new CollectionsService(identity) }] };
+      providers: [{ provide: CollectionsService, useValue: new CollectionsService(identity) },
+        { provide: DeliveryService, useValue: deliveries }, { provide: DeliveryQueue, useValue: new DeliveryQueue(deliveries) },
+        { provide: RemindersService, useValue: new RemindersService(new TenantAccess(identity)) }] };
   }
 }

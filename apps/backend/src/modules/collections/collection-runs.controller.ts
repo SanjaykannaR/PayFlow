@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req } from "@nestjs/common";
-import { ApiAcceptedResponse, ApiBody, ApiHeader, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { identifier, object, uuidPipe } from "../receivables/input.js";
-import { ApiTenantAccess, idSchema, recordSchema } from "../receivables/openapi.js";
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req } from "@nestjs/common";
+import { ApiAcceptedResponse, ApiBody, ApiHeader, ApiOkResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { identifier, object, pagination, uuidPipe } from "../receivables/input.js";
+import { ApiTenantAccess, idSchema, listSchema, recordSchema, textSchema, timeSchema } from "../receivables/openapi.js";
 import { CollectionsService } from "./collections.service.js";
 
 @ApiTags("Collections")
@@ -10,6 +10,29 @@ import { CollectionsService } from "./collections.service.js";
 @Controller("orgs/:orgId/collection-runs")
 export class CollectionRunsController {
   constructor(private readonly collections: CollectionsService) {}
+
+  @Get()
+  @ApiQuery({ name: "invoiceId", required: false, schema: idSchema })
+  @ApiQuery({ name: "limit", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } })
+  @ApiQuery({ name: "after", required: false, schema: idSchema })
+  @ApiOkResponse({ schema: listSchema(recordSchema({ id: idSchema, invoiceId: idSchema, draftId: { ...idSchema, nullable: true },
+    status: { type: "string", enum: ["running", "drafted", "failed"] }, createdAt: timeSchema })) })
+  list(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string,
+    @Query("invoiceId") invoice: unknown, @Query("limit") rawLimit: unknown, @Query("after") rawAfter: unknown) {
+    const { limit, after } = pagination(rawLimit, rawAfter);
+    return this.collections.list(request.headers, org, limit, after, invoice === undefined ? undefined : identifier(invoice, "invoiceId"));
+  }
+
+  @Get(":runId/history")
+  @ApiQuery({ name: "limit", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } })
+  @ApiQuery({ name: "after", required: false, schema: idSchema })
+  @ApiOkResponse({ schema: listSchema(recordSchema({ id: idSchema, actorId: textSchema, action: textSchema,
+    createdAt: timeSchema, metadata: { type: "object", additionalProperties: textSchema } })) })
+  history(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("runId", uuidPipe) run: string,
+    @Query("limit") rawLimit: unknown, @Query("after") rawAfter: unknown) {
+    const { limit, after } = pagination(rawLimit, rawAfter);
+    return this.collections.history(request.headers, org, run, limit, after);
+  }
 
   @Post()
   @HttpCode(202)

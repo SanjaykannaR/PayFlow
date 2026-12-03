@@ -21,6 +21,8 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
 Identity email uses `SMTP_URL` and `IDENTITY_EMAIL_FROM`. The example values point to Mailpit. Open http://127.0.0.1:8025 to read verification and organization invitation emails. Configure a real SMTP relay and sender for deployed environments.
 
+Reminder delivery uses the same SMTP relay and `REMINDER_EMAIL_FROM`, falling back to `IDENTITY_EMAIL_FROM`. Set `REDIS_URL` to start the BullMQ worker. PostgreSQL retains queued intents during Redis outages. For an uncertain delivery, use the invoice page to look up the Message-ID, check the SMTP provider logs, and record the confirmed outcome with its reference.
+
 Run each application in a separate terminal. Keep `BETTER_AUTH_URL` aligned with the public auth origin.
 
 | Application | Command | Local URL |

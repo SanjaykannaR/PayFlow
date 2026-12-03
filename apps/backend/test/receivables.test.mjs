@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { Pool } from "pg";
 import { invoiceInput } from "../dist/modules/invoices/invoice-input.js";
@@ -48,7 +48,7 @@ async function fixture(run) {
     await run({ pool, cookie, prefix, otherPrefix, firstCustomer, otherCustomer });
   } finally {
     try {
-      for (const table of ["audit_events", "reminder_drafts", "collection_runs", "dispute_history", "disputes", "payment_allocations", "payments",
+      for (const table of ["audit_events", "reminder_delivery_attempts", "reminder_deliveries", "reminder_approvals", "reminder_draft_history", "reminder_drafts", "collection_runs", "dispute_history", "disputes", "payment_allocations", "payments",
         "invoice_items", "invoices", "customers"]) {
         await pool.query(`DELETE FROM payflow.${table} WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))`, [slugs]);
       }
@@ -103,6 +103,124 @@ test("live Groq drafts and saves a reminder through the organization API", {
     assert.ok(rows[0].body.trim());
     const replay = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
     assert.equal(replay.runId, runId);
+  });
+});
+
+test("reminder approvals bind the recipient and revision and reject stale or ineligible drafts", async () => {
+  await fixture(async ({ pool, cookie, prefix, otherPrefix }) => {
+    const recipient = "billing@example.test";
+    const customer = await (await call(`${prefix}/customers`, 201, { method: "POST", cookie,
+      body: { name: "Synthetic Customer", email: recipient } })).json();
+    const invoiceId = await createInvoice(prefix, cookie, customer.id, "APPROVAL-1");
+    const orgId = prefix.split("/").at(-1);
+    const runId = randomUUID();
+    const draftId = randomUUID();
+    await pool.query(`INSERT INTO payflow.collection_runs
+      (organization_id,id,invoice_id,actor_id,capability_hash,expires_at,finished_at)
+      SELECT $1,$2,$3,"userId",$4,now(),now() FROM payflow.member WHERE "organizationId"=$1`,
+    [orgId, runId, invoiceId, randomBytes(32).toString("hex")]);
+    await pool.query(`INSERT INTO payflow.reminder_drafts (organization_id,id,run_id,recipient,subject,body)
+      VALUES ($1,$2,$3,$4,'Payment reminder','Please review your outstanding invoice.')`, [orgId, draftId, runId, recipient]);
+    const path = `${prefix}/reminder-drafts/${draftId}`;
+    const detail = async () => (await call(path, 200, { cookie })).json();
+    const approve = async (revision, status = 200) =>
+      (await call(`${path}/approve`, status, { method: "POST", cookie, body: { revision } })).json();
+    const revise = async (revision, subject) => (await call(path, 200, { method: "PATCH", cookie,
+      body: { revision, subject, body: "Please review your outstanding invoice." } })).json();
+
+    await call(path, 401);
+    await call(`${otherPrefix}/reminder-drafts/${draftId}`, 404, { cookie });
+    const list = await (await call(`${prefix}/reminder-drafts?invoiceId=${invoiceId}`, 200, { cookie })).json();
+    assert.equal(list.items.length, 1);
+    assert.equal(list.items[0].id, draftId);
+    if (process.env.TEST_FRONTEND_URL) {
+      await call("/api/auth/organization/set-active", 200, { method: "POST", cookie, body: { organizationId: orgId } });
+      const workspace = await call(`/workspace/invoices?invoice=${invoiceId}`, 200,
+        { cookie, base: process.env.TEST_FRONTEND_URL });
+      const html = await workspace.text();
+      assert.match(html, /Payment reminders/);
+      assert.match(html, /billing@example\.test/);
+      assert.match(html, /Approve revision/);
+    }
+    const [first, replay] = await Promise.all([approve(1), approve(1)]);
+    assert.deepEqual(first, replay);
+    assert.equal((await detail()).status, "approved");
+    const revised = await revise(1, "Updated reminder");
+    assert.equal(revised.revision, 2);
+    assert.equal(revised.status, "draft");
+    await approve(1, 409);
+    const second = await approve(2);
+    assert.notEqual(second.approvalId, first.approvalId);
+
+    const updateEmail = (email) => call(`${prefix}/customers/${customer.id}`, 200,
+      { method: "PATCH", cookie, body: { email } });
+    const replacement = `replacement-${randomUUID()}@example.test`;
+    await updateEmail(replacement);
+    assert.equal((await detail()).status, "needs_revision");
+    await approve(2, 409);
+    await updateEmail(recipient);
+    await approve(2, 409);
+    await updateEmail(replacement);
+    const refreshed = await revise(2, "Updated reminder");
+    assert.equal(refreshed.revision, 3);
+    assert.equal(refreshed.recipient, replacement);
+    const dispute = await (await call(`${prefix}/disputes`, 201, { method: "POST", cookie,
+      body: { invoiceId, reason: "Synthetic dispute" } })).json();
+    await approve(3, 409);
+    await call(`${prefix}/disputes/${dispute.id}/transition`, 200, { method: "POST", cookie,
+      body: { status: "rejected", note: "Synthetic test resolution" } });
+    const third = await approve(3);
+    const { rows } = await pool.query(`SELECT recipient,subject,body,revision,actor_id,invalidated_at
+      FROM payflow.reminder_approvals WHERE organization_id=$1 AND draft_id=$2 ORDER BY revision`, [orgId, draftId]);
+    assert.equal(rows.length, 3);
+    assert.ok(rows[0].invalidated_at && rows[1].invalidated_at);
+    assert.deepEqual(rows[2], { recipient: refreshed.recipient, subject: refreshed.subject, body: refreshed.body,
+      revision: 3, actor_id: rows[0].actor_id, invalidated_at: null });
+    assert.ok(third.approvalId && rows[2].actor_id);
+    const audit = await pool.query(`SELECT metadata FROM payflow.audit_events
+      WHERE organization_id=$1 AND resource_id=$2 AND action='collections.draft_approved'`, [orgId, draftId]);
+    assert.equal(audit.rowCount, 3);
+    assert.ok(audit.rows.every(({ metadata }) => Object.keys(metadata).length === 2));
+
+    if (process.env.REDIS_URL && process.env.TEST_MAILPIT_URL) {
+      const mailpit = new URL("/api/v1/search", process.env.TEST_MAILPIT_URL);
+      mailpit.searchParams.set("query", `to:${replacement}`);
+      const inbox = async () => {
+        const response = await fetch(mailpit);
+        assert.equal(response.status, 200);
+        return (await response.json()).messages ?? [];
+      };
+      assert.equal((await inbox()).length, 0);
+      const submission = { method: "POST", cookie, body: { approvalId: third.approvalId },
+        headers: { "Idempotency-Key": randomUUID() } };
+      const { deliveryId } = await (await call(`${path}/send`, 202, submission)).json();
+      assert.deepEqual(await (await call(`${path}/send`, 202, submission)).json(), { deliveryId });
+      await call(`${otherPrefix}/reminder-deliveries/${deliveryId}`, 404, { cookie });
+      const deliveryPath = `${prefix}/reminder-deliveries/${deliveryId}`;
+      let delivery;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        delivery = await (await call(deliveryPath, 200, { cookie })).json();
+        if (!["queued", "sending"].includes(delivery.status)) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      assert.equal(delivery.status, "sent");
+      assert.ok(delivery.messageId);
+      const messages = await inbox();
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].Subject, refreshed.subject);
+      const mail = await fetch(new URL(`/api/v1/message/${messages[0].ID}`, mailpit));
+      assert.equal(mail.status, 200);
+      assert.equal((await mail.json()).Text.trim(), refreshed.body);
+      const history = await (await call(`${prefix}/collection-runs/${runId}/history?limit=100`, 200, { cookie })).json();
+      assert.ok(history.items.some((event) => event.action === "collections.delivery_sent"));
+      assert.ok(history.items.some((event) => event.action === "collections.approval_invalidated"));
+      assert.doesNotMatch(JSON.stringify(history), /@example\.test/);
+    }
+    await pool.query("UPDATE payflow.invoices SET balance_paise=0 WHERE organization_id=$1 AND id=$2", [orgId, invoiceId]);
+    await approve(3, 409);
+    await pool.query(`UPDATE payflow.member SET role='member' WHERE "organizationId"=$1`, [orgId]);
+    await call(path, 403, { cookie });
+    await approve(3, 403);
   });
 });
 
