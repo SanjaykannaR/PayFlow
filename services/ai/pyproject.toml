@@ -1,8 +1,13 @@
 [project]
 name = "payflow-ai"
 version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "crewai>=1.15.48",
+    "fastapi>=0.115,<1",
+    "mcp<2",
+    "uvicorn>=0.34,<1",
+]
 
 [tool.uv]
 package = false

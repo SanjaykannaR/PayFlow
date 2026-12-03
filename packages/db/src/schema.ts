@@ -163,4 +163,37 @@ export const auditEvents = payflow.table("audit_events", {
   index("audit_org_resource_idx").on(table.organizationId, table.resourceId),
 ]);
 
+export const collectionRuns = payflow.table("collection_runs", {
+  organizationId: uuid("organization_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  invoiceId: uuid("invoice_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  idempotencyKey: uuid("idempotency_key"),
+  capabilityHash: varchar("capability_hash", { length: 64 }).notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("collection_run_org_idempotency_unique").on(table.organizationId, table.idempotencyKey),
+  foreignKey({ name: "collection_run_invoice_tenant_fk", columns: [table.organizationId, table.invoiceId],
+    foreignColumns: [invoices.organizationId, invoices.id] }),
+]);
+
+export const reminderDrafts = payflow.table("reminder_drafts", {
+  organizationId: uuid("organization_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  runId: uuid("run_id").notNull(),
+  revision: integer().notNull().default(1),
+  recipient: varchar({ length: 254 }).notNull(),
+  subject: varchar({ length: 200 }).notNull(),
+  body: varchar({ length: 4000 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  foreignKey({ name: "reminder_draft_run_tenant_fk", columns: [table.organizationId, table.runId],
+    foreignColumns: [collectionRuns.organizationId, collectionRuns.id] }),
+  unique("reminder_draft_run_unique").on(table.organizationId, table.runId),
+]);
+
 export * from "./identity.js";

@@ -10,13 +10,14 @@ import { InvoicesModule } from "./modules/invoices/invoices.module.js";
 import { PaymentsModule } from "./modules/payments/payments.module.js";
 import { DisputesModule } from "./modules/disputes/disputes.module.js";
 import { AnalyticsModule } from "./modules/analytics/analytics.module.js";
+import { CollectionsModule } from "./modules/collections/collections.module.js";
 
 const identity = createIdentity();
 const { auth, pool } = identity;
 
 @Module({
   imports: [CustomersModule.register(identity), InvoicesModule.register(identity), PaymentsModule.register(identity),
-    DisputesModule.register(identity), AnalyticsModule.register(identity)],
+    DisputesModule.register(identity), AnalyticsModule.register(identity), CollectionsModule.register(identity)],
   controllers: [HealthController],
   providers: [{
     provide: "IDENTITY_DATABASE_LIFECYCLE",

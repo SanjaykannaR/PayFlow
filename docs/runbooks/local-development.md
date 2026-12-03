@@ -1,6 +1,6 @@
 # Local development
 
-Requirements are Node.js 24 or newer, pnpm 11.25.0, Python 3.12 or newer with uv, and Docker Compose with a running Docker engine.
+Requirements are Node.js 24 or newer, pnpm 11.25.0, Python 3.12 or 3.13 with uv, and Docker Compose with a running Docker engine. CI uses Python 3.12.
 
 From the repository root, copy `.env.example` to `.env` before starting services. The example credentials are for local development. Keep the PostgreSQL password and the password in `DATABASE_URL` in sync.
 
@@ -27,7 +27,7 @@ Run each application in a separate terminal. Keep `BETTER_AUTH_URL` aligned with
 | --- | --- | --- |
 | Frontend | `pnpm dev:frontend` | http://localhost:3000 |
 | Backend | `pnpm dev:backend` | http://localhost:3001/api/v1/health |
-| AI service | `uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000` | http://localhost:8000/health |
+| AI service | `uv run --locked --project services/ai --env-file .env uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000` | http://localhost:8000/health |
 
 Open http://localhost:3000/workspace to sign in or create a PayFlow account. The frontend proxies auth requests to the backend. For a custom backend address, export `BETTER_AUTH_URL` in the frontend process environment before starting development or building for production, and set the same value at runtime. For a custom frontend address, set `FRONTEND_ORIGIN` in the backend environment to the browser's exact origin.
 

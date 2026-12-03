@@ -2,6 +2,12 @@
 
 Work through one phase at a time. Record verification results, failures, and blockers under the relevant phase. Check off an item once its work and applicable verification are complete.
 
+## Resume here
+
+- Phases 1–4 are complete. The implementation and UI refresh are on [`sanjay`](https://github.com/SanjaykannaR/PayFlow/tree/sanjay) at commit `45ad6d0`.
+- Resume with Phase 5, AI collections and audit. Start by defining the tenant-scoped MCP tools for reading receivables and drafting reminders. Keep human approval tied to the exact recipient and draft before delivery.
+- Local verification for this checkpoint passed the production build, 14 tests, and Chrome checks for desktop, mobile, and reduced motion. [GitHub Actions passed for this checkpoint](https://github.com/SanjaykannaR/PayFlow/actions/runs/46604901130). See the [local development runbook](runbooks/local-development.md) for startup and demo data.
+
 ## Phase 1 — Repository and foundations
 
 - [x] Inspect the workspace and create the agreed project folder structure.
@@ -34,7 +40,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 - TypeScript checks and the backend build passed. The identity migration applied to local PostgreSQL, and the integration test passed for registration, session lookup, sign-out and session invalidation, and sign-in.
 - The first local run hit a stopped PostgreSQL container. After restarting it, migration verification exposed a schema mismatch. Explicit `payflow` schema qualification and a matching auth connection search path resolved it.
 - The Better Auth organization API now uses the existing UUID tenant table. The migration applied twice on native Windows PostgreSQL 18.7 and both identity integration tests passed. The initial organization test expected HTTP 403 for a nonmember update. Better Auth returned HTTP 400 with a specific nonmembership error, which the test now checks.
-- Redis was healthy in Docker Desktop and returned `PONG`. The installed Windows PostgreSQL service was listening on port 5432. Migration and integration verification used a separate temporary cluster because the project's database credentials for the installed service are not configured.
+- Redis was healthy in Docker Desktop and returned `PONG`. Early migration and integration verification used a temporary PostgreSQL cluster. The installed Windows PostgreSQL service on port 5432 was later configured for local development, and the project migrations and backend health check passed.
 - The authenticated workspace redirects guests to sign-in, displays the signed-in user's organizations, and persists the selection. The Next.js production build passed with Webpack after a Turbopack worker error in the Windows sandbox. All three integration tests passed against Windows PostgreSQL 18, including the frontend auth proxy and workspace flow. The new test is included in CI.
 - Verification and invitation mail reached Docker Desktop Mailpit. The integration suite followed the emailed verification link and checked that the verified recipient could accept the invitation. Redis and Mailpit both reported healthy.
 - Worker authorization is tracked with the first tenant-scoped BullMQ processor in Phase 5.
@@ -71,12 +77,20 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Phase 5 — AI collections and audit
 
+- The [collections contract](architecture/collections.md) defines the MCP tools, approval and delivery transitions, and audit requirements.
+
 - [ ] Connect FastAPI and CrewAI to tenant-scoped MCP tools for receivables context and reminder drafting.
 - [ ] Build reminder review and human approval for the exact recipient and draft revision.
 - [ ] Queue approved email with idempotency and reconcile uncertain delivery outcomes.
 - [ ] Recheck the persisted actor's current tenant membership and role when a BullMQ job executes. Test revoked permissions and cross-tenant jobs.
 - [ ] Add AI execution history and audit trails for tool calls, approvals, and delivery.
 - [ ] Test approval invalidation, paid and disputed invoice handling, duplicate-send prevention, and delivery with the test mail adapter.
+
+### Phase 5 verification
+
+- The NestJS MCP endpoint and database migration are implemented. The disposable PostgreSQL integration test passed for capability expiry, role changes, tenant isolation, paid invoice rejection, and concurrent draft retries. Migrations applied twice. The test is wired into CI and awaits a hosted run with these changes.
+- FastAPI now reads receivables and saves drafts through the MCP client. CrewAI uses Groq for generation. Groq accepted the configured credential on the model-list endpoint and confirmed the configured model is available. Python 3.12 syntax checks passed. Windows Application Control blocked the project interpreter, so the Python suite and end-to-end generation remain unverified. The Python suite is wired into CI.
+- The organization API can submit collection runs and read their status. The PostgreSQL integration test passed for concurrent idempotent submissions, reconciliation after a lost drafting response, upstream failure, and tenant and role enforcement. Migrations applied twice. The live FastAPI and Groq drafting flow still needs end-to-end verification, so the first Phase 5 item remains open.
 
 ## Phase 6 — Release verification and contest demo
 
