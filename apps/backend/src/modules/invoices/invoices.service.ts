@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
-import { and, asc, eq, gt, sql } from "@payflow/db/queries";
-import { customers, invoiceItems, invoices } from "@payflow/db/schema";
+import { and, asc, eq, exists, gt, sql } from "@payflow/db/queries";
+import { customers, disputes, invoiceItems, invoices } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
 import { page } from "../receivables/input.js";
@@ -39,10 +39,16 @@ export class InvoicesService {
 
   list(headers: Headers, orgId: string, limit: number, after?: string) {
     return this.access.within(headers, orgId, "read", async (tx) => {
-      const rows = await tx.select().from(invoices)
+      const openDisputes = tx.select({ id: disputes.id }).from(disputes).where(and(
+        eq(disputes.organizationId, invoices.organizationId), eq(disputes.invoiceId, invoices.id),
+        sql`${disputes.status} in ('open', 'in_review')`,
+      ));
+      const rows = await tx.select({ invoice: invoices, customerName: customers.name,
+        hasActiveDispute: exists(openDisputes).mapWith(Boolean) }).from(invoices)
+        .innerJoin(customers, and(eq(customers.organizationId, invoices.organizationId), eq(customers.id, invoices.customerId)))
         .where(and(eq(invoices.organizationId, orgId), after ? gt(invoices.id, after) : undefined))
         .orderBy(asc(invoices.id)).limit(limit + 1);
-      return page(rows.map(serializeInvoice), limit);
+      return page(rows.map(({ invoice, ...summary }) => ({ ...serializeInvoice(invoice), ...summary })), limit);
     });
   }
 

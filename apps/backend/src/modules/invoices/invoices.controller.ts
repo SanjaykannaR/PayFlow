@@ -34,7 +34,8 @@ export class InvoicesController {
   @Get()
   @ApiQuery({ name: "limit", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } })
   @ApiQuery({ name: "after", required: false, schema: { type: "string", format: "uuid" } })
-  @ApiOkResponse({ schema: listSchema(recordSchema(invoiceFields)) })
+  @ApiOkResponse({ schema: listSchema(recordSchema({ ...invoiceFields, customerName: textSchema,
+    hasActiveDispute: { type: "boolean" } })) })
   list(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
     @Query("limit") rawLimit?: unknown, @Query("after") rawAfter?: unknown) {
     const { limit, after } = pagination(rawLimit, rawAfter);

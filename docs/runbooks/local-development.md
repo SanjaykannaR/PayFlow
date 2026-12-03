@@ -54,6 +54,21 @@ Start the frontend and set `TEST_FRONTEND_URL` to its origin before running the 
 
 Run `pnpm --filter @payflow/backend test:customers` with the built backend running against the same disposable database and Mailpit. The customer suite checks validation, role and tenant boundaries, and cursor pagination.
 
+## Release test commands
+
+The backend suites use Node's built-in test runner. Run `test:delivery-state` after migrating the disposable database and before starting the queue worker. Run the remaining backend suites against the running stack. Set `TEST_FRONTEND_URL` and `TEST_MAILPIT_URL` so the integration suites cover the workspace proxy and email delivery.
+
+```sh
+pnpm --filter @payflow/backend test:delivery-state
+pnpm --filter @payflow/backend test:identity
+pnpm --filter @payflow/backend test:customers
+pnpm --filter @payflow/backend test:receivables
+pnpm --filter @payflow/backend test:collections
+PYTHONPATH=services/ai/src uv run --locked --project services/ai python -m unittest discover -s services/ai/tests
+```
+
+On PowerShell, set `$env:PYTHONPATH = 'services/ai/src'` before running the `uv` command. The Playwright browser check runs as part of the release demo below.
+
 ## Release demo with live Groq
 
 The **Release demo with live Groq** GitHub Actions workflow uses the `GROQ_API_KEY` Actions secret and disposable PostgreSQL, Redis, and Mailpit services. Push the release candidate to `codex/groq-smoke` to trigger it from a development branch. The Actions UI can dispatch the workflow once it is available on the default branch. The test seeds demo data twice, issues a synthetic invoice, records a partial payment, and checks the updated balance in the desktop workspace. Chromium approves the generated draft and queues delivery in the mobile invoice view. Mailpit verifies exactly one email with the approved subject and body.

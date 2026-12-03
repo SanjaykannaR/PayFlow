@@ -16,6 +16,8 @@ Each line has a description, whole-unit quantity from 1 to 100,000, and positive
 
 An invoice contains `id`, `organizationId`, `customerId`, `number`, `status`, `dueDate`, `totalPaise`, `balancePaise`, `issuedAt`, `createdAt`, and `updatedAt`. A line adds `position` and `totalPaise` to its input fields. Invoice numbers are unique per organization. Drafts can be edited. Issuance freezes the draft and sets the issuance timestamp. Repeating issuance returns the existing issued invoice. Creation is a distinct submission and enforces the unique invoice number.
 
+List items also include `customerName` and `hasActiveDispute` so the invoice register can show customer and status in one request. An open or in-review dispute sets `hasActiveDispute`.
+
 ## Payments
 
 | Method and path | Input | Success |

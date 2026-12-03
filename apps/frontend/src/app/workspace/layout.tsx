@@ -40,7 +40,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
       <div className={styles.content}>
         <header className={styles.topbar}>
           <WorkspaceControls organizations={organizations} activeId={activeId}
-            email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canInvite} />
+            name={identity.user.name} email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canInvite} />
         </header>
         <main id="workspace-content" tabIndex={-1} className={styles.main}>{children}</main>
       </div>

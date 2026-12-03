@@ -102,5 +102,10 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [ ] Deploy staging and load synthetic demo data.
 - [ ] Document setup, migrations, seeding, test commands, and recovery.
 - [ ] Run Jest, Vitest, Python tests, and Playwright against the assembled stack.
-- [ ] Verify invoice issuance, partial payment, updated analytics, and approved reminder delivery in the demo.
+- [x] Verify invoice issuance, partial payment, updated analytics, and approved reminder delivery in the demo.
 - [ ] Record release verification results and remaining limitations.
+
+### Phase 6 verification
+
+- [Baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47040400638) and the [release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47040400278) passed at `0f4f171`. The hosted stack replayed the synthetic seed, verified the outstanding balance moved from 30,003 to 20,003 paise after partial payment, and used Chromium to review and send an approved reminder. Mailpit verified one matching email. The first release run reached Mailpit and exposed normal SMTP CRLF conversion; the test now normalizes line endings before comparing message text.
+- The repository runs backend tests with Node's test runner, Python tests with `unittest`, and the browser demo with Playwright. Jest and Vitest suites are still absent. Hosted verification is disposable and uses Mailpit. Persistent staging and staging mail configuration remain open.

@@ -464,6 +464,11 @@ test("disputes enforce one active case and persist ordered, tenant-scoped histor
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [201, 409]);
     const dispute = await attempts.find(({ status }) => status === 201).json();
     assert.equal(dispute.history.length, 1);
+    const register = async (org = prefix) => (await (await call(`${org}/invoices`, 200, { cookie })).json()).items;
+    const listed = (await register()).find(({ id }) => id === invoiceId);
+    assert.equal(listed.customerName, firstCustomer.name);
+    assert.equal(listed.hasActiveDispute, true);
+    assert.equal((await register(otherPrefix)).some(({ id }) => id === invoiceId), false);
     const path = `${endpoint}/${dispute.id}`;
     const transition = (status, http) => call(`${path}/transition`, http, {
       method: "POST", cookie, body: { status, note: "Synthetic review entry." },
@@ -481,6 +486,7 @@ test("disputes enforce one active case and persist ordered, tenant-scoped histor
       [sequence, fromStatus, toStatus]), [[1, null, "open"], [2, "open", "in_review"], [3, "in_review", resolved.status]]);
     assert.ok(resolved.history.every(({ actorId }) => actorId === resolved.history[0].actorId));
     assert.equal(resolved.history[2].note, "Synthetic review entry.");
+    assert.equal((await register()).find(({ id }) => id === invoiceId).hasActiveDispute, false);
     await transition("in_review", 409);
     await open(invoiceId, 201);
     const { items } = await (await call(`${endpoint}?invoiceId=${invoiceId}`, 200, { cookie })).json();

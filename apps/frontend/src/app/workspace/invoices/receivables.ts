@@ -2,6 +2,7 @@ export type Page<T> = { items: T[]; nextCursor: string | null };
 export type InvoiceLine = { description: string; quantity: number; unitPricePaise: string; totalPaise: string };
 export type Invoice = { id: string; customerId: string; number: string; status: "draft" | "issued";
   dueDate: string; totalPaise: string; balancePaise: string; items: InvoiceLine[] };
+export type InvoiceSummary = Omit<Invoice, "items"> & { customerName: string; hasActiveDispute: boolean };
 export type Payment = { id: string; receivedOn: string; amountPaise: string };
 export type DisputeStatus = "open" | "in_review" | "resolved" | "rejected";
 export type Dispute = { id: string; reason: string; status: DisputeStatus; history: {
@@ -29,3 +30,18 @@ export function rupeeInput(paise?: string) {
 }
 
 export const statusLabel = { open: "Open", in_review: "In review", resolved: "Resolved", rejected: "Rejected" };
+
+const dateLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+export function displayDate(date: string) {
+  return dateLabel.format(new Date(`${date}T00:00:00Z`));
+}
+
+export function invoiceStatus(invoice: Omit<Invoice, "items">, today: string, disputed = false) {
+  if (invoice.status === "draft") return { label: "Draft", tone: "slate" };
+  if (invoice.balancePaise === "0") return { label: "Paid", tone: "green" };
+  if (disputed) return { label: "Disputed", tone: "rose" };
+  if (invoice.dueDate < today) return { label: "Overdue", tone: "amber" };
+  if (invoice.balancePaise !== invoice.totalPaise) return { label: "Partially paid", tone: "indigo" };
+  return { label: "Open", tone: "indigo" };
+}

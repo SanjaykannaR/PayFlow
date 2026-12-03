@@ -21,11 +21,10 @@ export default async function CustomersPage({ searchParams }: {
   if (response && !response.ok && response.status !== 403) throw new Error("Unable to load customers");
 
   return (
-    <section className="grid gap-5">
-      <h1 className="text-3xl font-semibold">Customers</h1>
+    <section className="grid gap-6">
       {orgId && response?.ok
         ? <CustomerResults orgId={orgId} data={await response.json()} after={after} />
-        : <p>Select an organization to manage its customers.</p>}
+        : <div><h1 className="workspace-title">Customers</h1><p className="workspace-subtitle">Select an organization to manage its customers.</p></div>}
     </section>
   );
 }
@@ -41,7 +40,7 @@ async function CustomerResults({ orgId, data, after }: {
 
   return <>
     <CustomerManager key={orgId} orgId={orgId} items={data.items} editable={editable} />
-    {(after || data.nextCursor) && <nav aria-label="Customer pages" className="flex gap-4 text-blue-800">
+    {(after || data.nextCursor) && <nav aria-label="Customer pages" className="flex gap-4 text-sm font-medium text-brand-hover">
       {after && <Link href="/workspace/customers">First page</Link>}
       {data.nextCursor && <Link href={`?after=${encodeURIComponent(data.nextCursor)}`}>Next page</Link>}
     </nav>}

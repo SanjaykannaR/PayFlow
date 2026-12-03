@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { History, Mail, Send, Sparkles } from "lucide-react";
+import styles from "./reminder-review.module.css";
 
 export type ReminderDraft = {
   id: string;
@@ -38,16 +40,19 @@ export function CollectionHistory({ prefix, run }: { prefix: string; run: Collec
     finally { setPending(false); }
   }
 
-  return <details className="rounded-md border border-slate-200 p-3" onToggle={(event) => {
+  return <details className={styles.history} onToggle={(event) => {
     if (event.currentTarget.open && events === null && !pending) void load();
   }}>
-    <summary className="cursor-pointer">{dateTime.format(new Date(run.createdAt))} · {run.status}</summary>
+    <summary><History size={15} aria-hidden="true" /><time dateTime={run.createdAt}>{dateTime.format(new Date(run.createdAt))}</time>
+      <span className="status-tag" data-tone={run.status === "drafted" ? "green" : run.status === "failed" ? "rose" : "indigo"}>{run.status}</span>
+    </summary>
     {pending && <p role="status">Loading history…</p>}
     {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Try again</button></p>}
-    {events && <ul className="mt-2 grid gap-2">
+    {events && <ul className={styles.timeline}>
       {[...events].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((event) => <li key={event.id}>
-        {dateTime.format(new Date(event.createdAt))} · {event.action.replace(/^collections\./, "").replaceAll("_", " ")}
-        {event.metadata.reason && ` (${event.metadata.reason.replaceAll("_", " ")})`}
+        <strong>{event.action.replace(/^collections\./, "").replaceAll("_", " ")}</strong>
+        <time dateTime={event.createdAt}>{dateTime.format(new Date(event.createdAt))}</time>
+        {event.metadata.reason && <span>{event.metadata.reason.replaceAll("_", " ")}</span>}
       </li>)}
     </ul>}
     {cursor && <button type="button" className="primary mt-2" disabled={pending} onClick={() => void load(cursor)}>More events</button>}
@@ -91,7 +96,7 @@ export function GenerateReminder({ prefix, invoiceId }: { prefix: string; invoic
 
   return <div className="grid justify-items-start gap-2">
     <button type="button" className="primary" disabled={pending} onClick={generate}>
-      {pending ? "Drafting…" : "Draft reminder"}
+      <Sparkles size={16} aria-hidden="true" />{pending ? "Drafting…" : "Draft reminder"}
     </button>
     {message && <p role="status">{message}</p>}
   </div>;
@@ -129,35 +134,38 @@ export function ReminderReview({ prefix, draft }: { prefix: string; draft: Remin
     }
   }
 
-  return <div className="grid gap-3 rounded-md border border-slate-200 p-4"><form onSubmit={review}
-    className="grid min-w-0 gap-3" aria-label="Review reminder draft">
-    <div className="flex flex-wrap justify-between gap-2">
-      <p className="min-w-0 break-all"><strong>Recipient</strong> {draft.recipient}</p>
-      <p>Revision {draft.revision} · {draft.status === "approved" ? "Approved" : draft.status === "needs_revision" ? "Needs revision" : "Awaiting approval"}</p>
+  return <div className={styles.review}><form onSubmit={review} className={styles.form} aria-label="Review reminder draft">
+    <div className={styles.topline}>
+      <span className={styles.emailTitle}><Mail size={16} aria-hidden="true" /> Reminder email</span>
+      <span className="status-tag" data-tone={draft.status === "approved" ? "green" : draft.status === "needs_revision" ? "amber" : "indigo"}>
+        {draft.status === "approved" ? "Approved" : draft.status === "needs_revision" ? "Needs revision" : "Awaiting approval"}
+      </span>
     </div>
-    {draft.status === "needs_revision" && <p>Save a revision to use the customer’s current billing email.</p>}
-    <label className="grid gap-1">Subject
+    <div className={styles.recipient}><strong>To</strong><span>{draft.recipient}</span><small>Rev. {draft.revision}</small></div>
+    {draft.status === "needs_revision" && <p className={styles.note}>Save a revision to use the customer’s current billing email.</p>}
+    <label className={styles.field}>Subject
       <input value={subject} onChange={(event) => setSubject(event.target.value)} required maxLength={200} disabled={pending || locked} />
     </label>
-    <label className="grid gap-1">Message
-      <textarea className="rounded-md border border-slate-300 p-2 focus-visible:outline-2 focus-visible:outline-blue-700"
+    <label className={styles.field}>Message
+      <textarea
         value={body} onChange={(event) => setBody(event.target.value)} required maxLength={4000} rows={6} disabled={pending || locked} />
     </label>
-    <div className="flex flex-wrap gap-3">
-      <button className="primary" type="submit" value="save" disabled={pending || locked || (!dirty && draft.status !== "needs_revision")}>
+    <div className={styles.actions}>
+      <button className="secondary" type="submit" value="save" disabled={pending || locked || (!dirty && draft.status !== "needs_revision")}>
         Save revision
       </button>
       <button className="primary" type="submit" value="approve" disabled={pending || locked || dirty || draft.status !== "draft"}>
         Approve revision
       </button>
       {draft.approvalId && !draft.deliveryId && <button className="primary" type="submit" value="send" disabled={pending || dirty}>
-        Queue approved email
+        <Send size={14} aria-hidden="true" />Queue approved email
       </button>}
-      {draft.deliveryStatus && <p role="status">Delivery {draft.deliveryStatus}</p>}
+      {draft.deliveryStatus && <p role="status" className="status-tag" data-tone={draft.deliveryStatus === "sent" ? "green" :
+        draft.deliveryStatus === "blocked" || draft.deliveryStatus === "failed" ? "rose" : "amber"}>Delivery {draft.deliveryStatus}</p>}
       {(draft.deliveryStatus === "queued" || draft.deliveryStatus === "sending" || draft.deliveryStatus === "uncertain") &&
-        <button type="button" onClick={() => router.refresh()}>Refresh delivery status</button>}
+        <button className={styles.refresh} type="button" onClick={() => router.refresh()}>Refresh delivery status</button>}
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
   </form>
     {draft.deliveryId && draft.deliveryStatus === "uncertain" &&
       <ReconcileDelivery endpoint={`${prefix}/reminder-deliveries/${draft.deliveryId}`} />}
@@ -194,7 +202,7 @@ function ReconcileDelivery({ endpoint }: { endpoint: string }) {
     finally { setPending(false); }
   }
 
-  return <form className="grid gap-2" onSubmit={reconcile} aria-label="Reconcile reminder delivery">
+  return <form className={styles.reconcile} onSubmit={reconcile} aria-label="Reconcile reminder delivery">
     <p>Look up this email with your mail provider before recording the outcome.</p>
     {messageId ? <code className="break-all">{messageId}</code> :
       <button type="button" disabled={pending} onClick={showMessageId}>Show message ID</button>}

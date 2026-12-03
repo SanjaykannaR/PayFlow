@@ -1,4 +1,4 @@
-import { ArrowUpRight, CalendarDays, CircleAlert, Clock3, Landmark, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, BarChart3, CalendarDays, CircleAlert, Clock3, Landmark, Layers3, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { authQuery, backendQuery } from "../auth-server";
@@ -11,7 +11,7 @@ type Snapshot = {
   totals: Record<"outstanding" | "overdue" | "disputed" | "dueSoon", Metric>;
   aging: { label: string; amountPaise: string; count: number; percent: number }[];
   attention: { id: string; number: string; customer: string; balancePaise: string; score: number;
-    level: string; reasons: string[] }[];
+    level: "High" | "Elevated" | "Low"; reasons: string[] }[];
   riskVersion: string;
   forecast: { version: string; disputedPaise: string; windows: { days: number; amountPaise: string }[] };
 };
@@ -44,12 +44,12 @@ export default async function Workspace() {
     <section className={styles.dashboard}>
       <header className={styles.heading}>
         <div>
-          <h1>Receivables Overview</h1>
-          {snapshot && <p><CalendarDays size={15} aria-hidden="true" /> Balances as of <time dateTime={snapshot.asOf}>
+          <h1 className="workspace-title">Receivables Overview</h1>
+          {snapshot && <p className="workspace-subtitle"><CalendarDays size={15} aria-hidden="true" /> Balances as of <time dateTime={snapshot.asOf}>
             {dateFormat.format(new Date(`${snapshot.asOf}T00:00:00Z`))}
           </time></p>}
         </div>
-        {snapshot && <Link className={styles.action} href="/workspace/invoices">Open Invoices <ArrowUpRight aria-hidden="true" size={17} /></Link>}
+        {snapshot && <Link className="primary" href="/workspace/invoices">Open Invoices <ArrowUpRight aria-hidden="true" size={16} /></Link>}
       </header>
       {snapshot ? <Overview snapshot={snapshot} /> : (
         <div className={styles.panel}>
@@ -74,24 +74,12 @@ function Overview({ snapshot }: { snapshot: Snapshot }) {
     </dl>
 
     <div className={styles.analysis}>
-      <section className={styles.panel} aria-labelledby="receivables-aging">
-        <h2 id="receivables-aging">Receivables Aging</h2>
-        <p className={styles.caption}>Open balance by days past due</p>
-        <ul className={styles.aging}>
-          {snapshot.aging.map((bucket) => <li key={bucket.label}>
-            <div className={styles.bucketLabel}>
-              <span>{bucket.label} <span className={styles.caption}>· {counts.format(bucket.count)}</span></span>
-              <strong>{rupees(bucket.amountPaise)}</strong>
-            </div>
-            <div className={styles.track} aria-hidden="true">
-              <span style={{ width: `${bucket.percent}%` }} />
-            </div>
-          </li>)}
-        </ul>
-      </section>
       <section className={styles.panel} aria-labelledby="expected-inflows">
-        <h2 id="expected-inflows">Expected Inflows</h2>
-        <p className={styles.caption}>Cumulative cash expected within each window</p>
+        <div className={styles.panelHeading}>
+          <div><h2 id="expected-inflows">Expected Inflows</h2>
+            <p className={styles.caption}>Cumulative cash expected within each window</p></div>
+          <span className={styles.panelIcon}><BarChart3 aria-hidden="true" size={16} /></span>
+        </div>
         <dl className={styles.forecast}>
           {snapshot.forecast.windows.map((window) => {
             const height = highestInflow ? Number(BigInt(window.amountPaise) * BigInt(100) / highestInflow) : 0;
@@ -113,23 +101,46 @@ function Overview({ snapshot }: { snapshot: Snapshot }) {
           <p className={styles.caption}><span translate="no">{snapshot.forecast.version}</span></p>
         </details>
       </section>
+      <section className={styles.panel} aria-labelledby="receivables-aging">
+        <div className={styles.panelHeading}>
+          <div><h2 id="receivables-aging">Receivables Aging</h2>
+            <p className={styles.caption}>Open balance by days past due</p></div>
+          <span className={styles.panelIcon}><Layers3 aria-hidden="true" size={16} /></span>
+        </div>
+        <ul className={styles.aging}>
+          {snapshot.aging.map((bucket) => <li key={bucket.label}>
+            <div className={styles.bucketLabel}>
+              <span>{bucket.label} <span className={styles.caption}>· {counts.format(bucket.count)}</span></span>
+              <strong>{rupees(bucket.amountPaise)}</strong>
+            </div>
+            <div className={styles.track} aria-hidden="true">
+              <span style={{ width: `${bucket.percent}%` }} />
+            </div>
+          </li>)}
+        </ul>
+      </section>
     </div>
 
     <section className={styles.panel} aria-labelledby="invoice-attention">
       <h2 id="invoice-attention">Invoices Needing Attention</h2>
-      {snapshot.attention.length ? <ul className={styles.queue}>
-        {snapshot.attention.map((invoice) => <li key={invoice.id}>
-          <div className={styles.invoice}>
-            <Link href={`/workspace/invoices?invoice=${invoice.id}`} translate="no">{invoice.number}</Link>
-            <span>{invoice.customer}</span>
-          </div>
-          <div>
-            <strong className={styles.risk} data-level={invoice.level}>{invoice.level} risk · {invoice.score}/100</strong>
-            <p className={styles.caption}>{invoice.reasons.join(" · ")}</p>
-          </div>
-          <strong className={styles.invoiceAmount}>{rupees(invoice.balancePaise)}</strong>
-        </li>)}
-      </ul> : <p className={styles.empty}>You have no overdue or disputed invoices.</p>}
+      {snapshot.attention.length ? <div className={styles.queue}>
+        <div className={styles.queueHeader} aria-hidden="true"><span>Invoice / Customer</span><span>Payment risk</span><span>Outstanding</span></div>
+        <ul>
+          {snapshot.attention.map((invoice) => <li key={invoice.id}>
+            <div className={styles.invoice}>
+              <Link href={`/workspace/invoices?invoice=${invoice.id}`} translate="no">{invoice.number}</Link>
+              <span>{invoice.customer}</span>
+            </div>
+            <div>
+              <strong className={`status-tag ${styles.risk}`} data-tone={invoice.level === "High" ? "rose" : invoice.level === "Elevated" ? "amber" : "slate"}>
+                {invoice.level} risk · {invoice.score}/100
+              </strong>
+              <p className={styles.caption}>{invoice.reasons.join(" · ")}</p>
+            </div>
+            <strong className={styles.invoiceAmount}>{rupees(invoice.balancePaise)}</strong>
+          </li>)}
+        </ul>
+      </div> : <p className={styles.empty}>You have no overdue or disputed invoices.</p>}
       <p className={styles.caption}>Risk rules <span translate="no">{snapshot.riskVersion}</span></p>
     </section>
   </>;

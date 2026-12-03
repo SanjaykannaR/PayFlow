@@ -1,15 +1,16 @@
 "use client";
 
-import { ChevronDown, Settings2 } from "lucide-react";
+import { Building2, ChevronDown } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { submitAuth } from "../auth-request";
 import styles from "./shell.module.css";
 
 export type Organization = { id: string; name: string };
 
-export function WorkspaceControls({ organizations, activeId, email, emailVerified, canInvite }: {
+export function WorkspaceControls({ organizations, activeId, name, email, emailVerified, canInvite }: {
   organizations: Organization[];
   activeId: string;
+  name: string;
   email: string;
   emailVerified: boolean;
   canInvite: boolean;
@@ -19,6 +20,8 @@ export function WorkspaceControls({ organizations, activeId, email, emailVerifie
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
   const selected = organizations.find(({ id }) => id === activeId);
+  const displayName = name.trim() || email;
+  const initials = displayName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   async function change(path: string, body: object) {
     setPending(true);
@@ -50,12 +53,14 @@ export function WorkspaceControls({ organizations, activeId, email, emailVerifie
   return (
     <div className={styles.controls}>
         <div className={styles.organization}>
-          <label htmlFor="workspace-organization">Organization</label>
+          <Building2 size={17} aria-hidden="true" />
+          <label className="sr-only" htmlFor="workspace-organization">Organization</label>
           <select id="workspace-organization" name="organization" value={selected?.id ?? ""} disabled={pending || organizations.length === 0}
             onChange={(event) => void change("organization/set-active", { organizationId: event.target.value || null })}>
             <option value="">{organizations.length ? "Choose an organization" : "No organizations yet"}</option>
             {organizations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
+          <ChevronDown size={14} aria-hidden="true" />
         </div>
       <details className={styles.settings} onKeyDown={(event) => {
         if (event.key === "Escape" && event.currentTarget.open) {
@@ -63,9 +68,9 @@ export function WorkspaceControls({ organizations, activeId, email, emailVerifie
           event.currentTarget.querySelector("summary")?.focus();
         }
       }}>
-        <summary>
-          <Settings2 size={16} aria-hidden="true" />
-          <span className={styles.settingsText}>Workspace Settings</span>
+        <summary aria-label="Workspace Settings">
+          <span className={styles.avatar} aria-hidden="true">{initials}</span>
+          <span className={styles.settingsText}>{displayName}</span>
           <ChevronDown className={styles.chevron} size={14} aria-hidden="true" />
         </summary>
         <div className={styles.settingsPanel} aria-busy={pending}>

@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowDownRight, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import type { Customer } from "../customers/customer-manager";
-import { parseRupees, rupeeInput, rupees, statusLabel, type Dispute, type Invoice, type Payment } from "./receivables";
+import { displayDate, invoiceStatus, parseRupees, rupeeInput, rupees, statusLabel, type Dispute, type Invoice, type Payment } from "./receivables";
+import styles from "./invoice-workspace.module.css";
 
 export function InvoiceActions({ prefix, invoice, customers, editable, payments, disputes, dispute, disputeLinks,
-  paymentNext, disputeNext }: {
+  paymentNext, disputeNext, customerName, today, hasActiveDispute }: {
   prefix: string; invoice: Invoice | null; customers: Customer[]; editable: boolean;
   payments: Payment[]; disputes: Dispute[]; dispute: Dispute | null;
   disputeLinks: Record<string, string>; paymentNext: string | null; disputeNext: string | null;
+  customerName?: string; today: string; hasActiveDispute?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -22,7 +25,8 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
   const paymentKey = useRef<{ payload: string; key: string } | null>(null);
   const invoicePath = invoice ? `/invoices/${invoice.id}` : "/invoices";
   const outstanding = invoice?.status === "issued" && invoice.balancePaise !== "0";
-  const activeDispute = disputes.some(({ status }) => status === "open" || status === "in_review");
+  const activeDispute = hasActiveDispute ?? disputes.some(({ status }) => status === "open" || status === "in_review");
+  const state = invoice ? invoiceStatus(invoice, today, activeDispute) : null;
 
   async function mutate(path: string, options: {
     body?: object; method?: "POST" | "PATCH"; key?: string; success: string;
@@ -112,18 +116,25 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
   }
 
   return (
-    <section className="grid gap-6 rounded-md border border-slate-200 p-4 sm:p-6">
-      <div>
-        <h2 className="text-2xl font-semibold">{invoice?.number ?? "New invoice"}</h2>
-        {invoice && <p className="mt-2 text-sm text-slate-700">
-          Total {rupees(invoice.totalPaise)} · Balance {rupees(invoice.balancePaise)}
-        </p>}
+    <section className={`surface @container ${styles.invoiceDetail}`}>
+      <div className={styles.detailHeader}>
+        <div><h2>{invoice?.number ?? "New invoice"}</h2>{customerName && <p>{customerName}</p>}</div>
+        {state && <span className="status-tag" data-tone={state.tone}>{state.label}</span>}
       </div>
+      {invoice && <dl className={styles.amounts}>
+        <div><dt>{invoice.status === "draft" ? "Draft total" : "Outstanding"}</dt><dd>{rupees(invoice.balancePaise)}</dd></div>
+        {invoice.status === "issued" && <div><dt>Invoice total</dt><dd>{rupees(invoice.totalPaise)}</dd></div>}
+        <div><dt>Due date</dt><dd><time dateTime={invoice.dueDate}>{displayDate(invoice.dueDate)}</time></dd></div>
+      </dl>}
+      {editable && outstanding && <div className="flex flex-wrap gap-2">
+        <a className="primary" href="#record-payment"><ArrowDownRight size={16} aria-hidden="true" />Record payment</a>
+        <a className="secondary" href="#invoice-reminders"><Mail size={16} aria-hidden="true" />Payment reminders</a>
+      </div>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {editable && (!invoice || invoice.status === "draft") && (
         customers.length ? <form className="grid gap-4" onSubmit={save}>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 @lg:grid-cols-3">
             <label>Customer<select name="customerId" required defaultValue={invoice?.customerId ?? ""}>
               <option value="" disabled>Select a customer</option>
               {customers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -133,7 +144,7 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
           </div>
           <fieldset className="grid gap-3">
             <legend className="mb-2 font-medium">Line items</legend>
-            {rows.map((row) => <div key={row} className="grid items-end gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+            {rows.map((row) => <div key={row} className="grid items-end gap-3 @lg:grid-cols-[2fr_1fr_1fr_auto]">
               <label>Description<input name={`description-${row}`} maxLength={240} defaultValue={invoice?.items[row]?.description} required /></label>
               <label>Quantity<input name={`quantity-${row}`} type="number" min={1} max={100000} defaultValue={invoice?.items[row]?.quantity ?? 1} required /></label>
               <label>Unit price (₹)<input name={`price-${row}`} inputMode="decimal" defaultValue={rupeeInput(invoice?.items[row]?.unitPricePaise)} required /></label>
@@ -158,37 +169,40 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
         </label>
         <button className="primary" disabled={pending}>Issue invoice</button>
       </form>}
-      {invoice && (invoice.status === "issued" || !editable) && <ul className="grid gap-2">
-        {invoice.items.map((item, index) => <li key={index} className="flex flex-wrap justify-between gap-2">
-          <span>{item.description} · {item.quantity} × {rupees(item.unitPricePaise)}</span>
-          <span>{rupees(item.totalPaise)}</span>
-        </li>)}
-      </ul>}
+      {invoice && (invoice.status === "issued" || !editable) && <section className={styles.detailSection}>
+        <h3>Line items</h3>
+        <ul className={styles.lineItems}>
+          {invoice.items.map((item, index) => <li key={index}>
+            <div><strong>{item.description}</strong><p>{item.quantity} × {rupees(item.unitPricePaise)}</p></div>
+            <span>{rupees(item.totalPaise)}</span>
+          </li>)}
+        </ul>
+      </section>}
 
       {invoice?.status === "issued" && <>
-        <section className="grid gap-3 border-t border-slate-200 pt-4">
-          <h3 className="text-xl font-semibold">Payments</h3>
+        <section className={styles.detailSection}>
+          <h3>Payments</h3>
           {payments.length ? <ul className="grid gap-2">
             {payments.map((payment) => <li key={payment.id}>{payment.receivedOn} · {rupees(payment.amountPaise)} payment total</li>)}
-          </ul> : <p>No payments recorded for this invoice.</p>}
+          </ul> : <p className="text-muted">No payments recorded for this invoice.</p>}
           {paymentNext && <Link href={paymentNext} className="text-blue-800 underline">Next payments</Link>}
-          {editable && outstanding && <form className="flex flex-wrap items-end gap-3" onSubmit={recordPayment}>
+          {editable && outstanding && <form id="record-payment" className={styles.actionForm} onSubmit={recordPayment}>
             <label>Received on<input name="receivedOn" type="date" required /></label>
             <label>Amount (₹)<input name="amount" inputMode="decimal" required /></label>
             <button className="primary" disabled={pending}>Record payment</button>
           </form>}
         </section>
-        <section className="grid gap-3 border-t border-slate-200 pt-4">
-          <h3 className="text-xl font-semibold">Disputes</h3>
+        <section className={styles.detailSection}>
+          <h3>Disputes</h3>
           {disputes.length ? <ul className="grid gap-2">
             {disputes.map((item) => <li key={item.id}>
               <Link href={disputeLinks[item.id]} className="text-blue-800 underline">{item.reason} · {statusLabel[item.status]}</Link>
             </li>)}
-          </ul> : <p>No disputes recorded for this invoice.</p>}
+          </ul> : <p className="text-muted">No disputes recorded for this invoice.</p>}
           {disputeNext && <Link href={disputeNext} className="text-blue-800 underline">Next disputes</Link>}
           {editable && outstanding && !activeDispute && <form className="grid max-w-lg gap-3" onSubmit={openDispute}>
             <label>Reason<input name="reason" maxLength={1000} required /></label>
-            <button className="primary justify-self-start" disabled={pending}>Open dispute</button>
+            <button className="secondary justify-self-start" disabled={pending}>Open dispute</button>
           </form>}
           {dispute && <div className="grid gap-3 rounded-md border border-slate-200 p-4">
             <h4 className="font-semibold">Dispute history · {statusLabel[dispute.status]}</h4>

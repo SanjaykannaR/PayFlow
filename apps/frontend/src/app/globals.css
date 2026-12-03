@@ -1,13 +1,24 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --color-workspace: #f6f5fb;
+  --color-surface: #ffffff;
+  --color-ink: #17152b;
+  --color-muted: #625d75;
+  --color-line: #e6e2ef;
+  --color-brand: #4f46e5;
+  --color-brand-hover: #4338ca;
+  --color-brand-soft: #eeecff;
+}
+
 @layer base {
   body {
-    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-    color: #102338;
+    @apply bg-workspace font-sans text-ink antialiased;
   }
 
-  :is(a, button, input, select, summary):focus-visible {
-    outline: 2px solid #08796a;
+  :is(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--color-brand);
     outline-offset: 3px;
   }
 
@@ -15,19 +26,51 @@
     touch-action: manipulation;
   }
 
-  input, select {
-    @apply mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900;
+  input, select, textarea {
+    @apply mt-1 block w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-ink;
   }
 
-  button:disabled, select:disabled {
-    @apply opacity-60;
-  }
+  button:disabled, select:disabled { @apply cursor-not-allowed opacity-55; }
+  button:not(:disabled), summary { cursor: pointer; }
 }
 
 @layer components {
   .primary {
-    @apply rounded-xl bg-[#08796a] px-4 py-2 font-semibold text-white hover:bg-[#086356];
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover;
   }
+
+  .secondary {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-brand-soft;
+  }
+
+  .surface {
+    @apply rounded-2xl border border-line bg-white;
+    box-shadow: 0 2px 4px #23163806;
+  }
+
+  .workspace-title {
+    @apply text-3xl font-semibold tracking-tight md:text-[2.5rem];
+    line-height: 1.12;
+  }
+
+  .workspace-subtitle { @apply mt-2 text-sm text-muted; }
+
+  .status-tag {
+    @apply inline-flex w-fit items-center gap-1.5 rounded-full bg-[#f0eef5] px-2.5 py-1 text-xs font-semibold text-[#57516a];
+  }
+
+  .status-tag::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-tag[data-tone="indigo"] { @apply bg-brand-soft text-brand-hover; }
+  .status-tag[data-tone="green"] { @apply bg-[#e6f7ef] text-[#126146]; }
+  .status-tag[data-tone="amber"] { @apply bg-[#fff3d7] text-[#8a4b11]; }
+  .status-tag[data-tone="rose"] { @apply bg-[#ffe8ef] text-[#a21c4a]; }
 
   .app-brand {
     display: inline-flex;
@@ -45,13 +88,13 @@
     width: 2.1rem;
     height: 2.1rem;
     place-items: center;
-    border-radius: 0.66rem;
-    background: #a6f6d5;
-    color: #102338;
+    border-radius: 0.62rem;
+    background: linear-gradient(145deg, #7967f5, #503bd8 75%);
+    color: #fff;
+    box-shadow: 0 2px 5px #41309c3d, inset 0 1px 0 #ffffff45;
   }
 
   .app-brand-suffix {
-    color: inherit;
-    opacity: 0.72;
+    color: #746991;
   }
 }
