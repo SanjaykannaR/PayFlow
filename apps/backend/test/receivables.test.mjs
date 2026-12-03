@@ -48,7 +48,7 @@ async function fixture(run) {
     await run({ pool, cookie, prefix, otherPrefix, firstCustomer, otherCustomer });
   } finally {
     try {
-      for (const table of ["audit_events", "dispute_history", "disputes", "payment_allocations", "payments",
+      for (const table of ["audit_events", "reminder_drafts", "collection_runs", "dispute_history", "disputes", "payment_allocations", "payments",
         "invoice_items", "invoices", "customers"]) {
         await pool.query(`DELETE FROM payflow.${table} WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))`, [slugs]);
       }
@@ -76,6 +76,35 @@ async function createInvoice(prefix, cookie, customerId, number, issued = true) 
   if (issued) await call(`${endpoint}/${created.id}/issue`, 200, { method: "POST", cookie });
   return created.id;
 }
+
+test("live Groq drafts and saves a reminder through the organization API", {
+  skip: process.env.PAYFLOW_TEST_LIVE_GROQ !== "1", timeout: 120_000,
+}, async () => {
+  await fixture(async ({ pool, cookie, prefix }) => {
+    const recipient = "billing@example.test";
+    const customer = await (await call(`${prefix}/customers`, 201, { method: "POST", cookie,
+      body: { name: "Synthetic Machine Parts", email: recipient } })).json();
+    const invoiceId = await createInvoice(prefix, cookie, customer.id, "LIVE-GROQ-1");
+    const headers = { "Idempotency-Key": randomUUID() };
+    const submission = { method: "POST", cookie, headers, body: { invoiceId } };
+    const { runId } = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
+    const status = await (await call(`${prefix}/collection-runs/${runId}`, 200, { cookie })).json();
+    assert.equal(status.status, "drafted");
+    assert.equal(status.invoiceId, invoiceId);
+    assert.ok(status.draftId);
+    const orgId = prefix.split("/").at(-1);
+    const { rows } = await pool.query(`SELECT id, recipient, subject, body, revision FROM payflow.reminder_drafts
+      WHERE organization_id = $1 AND run_id = $2`, [orgId, runId]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].id, status.draftId);
+    assert.equal(rows[0].recipient, recipient);
+    assert.equal(rows[0].revision, 1);
+    assert.ok(rows[0].subject.trim());
+    assert.ok(rows[0].body.trim());
+    const replay = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
+    assert.equal(replay.runId, runId);
+  });
+});
 
 test("payment input canonicalizes allocation order and rejects invalid allocations", () => {
   const allocations = [100n, 200n].map((part) => ({ invoiceId: randomUUID(), amountPaise: String(part) }));

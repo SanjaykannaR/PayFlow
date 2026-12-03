@@ -88,8 +88,8 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ### Phase 5 verification
 
-- The NestJS MCP endpoint and database migration are implemented. The disposable PostgreSQL integration test passed for capability expiry, role changes, tenant isolation, paid invoice rejection, and concurrent draft retries. Migrations applied twice. The test is wired into CI and awaits a hosted run with these changes.
-- FastAPI now reads receivables and saves drafts through the MCP client. CrewAI uses Groq for generation. Groq accepted the configured credential on the model-list endpoint and confirmed the configured model is available. Python 3.12 syntax checks passed. Windows Application Control blocked the project interpreter, so the Python suite and end-to-end generation remain unverified. The Python suite is wired into CI.
+- The NestJS MCP endpoint and database migration are implemented. The disposable PostgreSQL integration test passed for capability expiry, role changes, tenant isolation, paid invoice rejection, and concurrent draft retries. Migrations applied twice.
+- FastAPI reads receivables and saves drafts through MCP. CrewAI uses Groq for generation. The Python suite and FastAPI health check passed on [hosted CI](https://github.com/SanjaykannaR/PayFlow/actions/runs/47032901612). A direct Groq request generated reminder text with synthetic input.
 - The organization API can submit collection runs and read their status. The PostgreSQL integration test passed for concurrent idempotent submissions, reconciliation after a lost drafting response, upstream failure, and tenant and role enforcement. Migrations applied twice. The live FastAPI and Groq drafting flow still needs end-to-end verification, so the first Phase 5 item remains open.
 
 ## Phase 6 — Release verification and contest demo

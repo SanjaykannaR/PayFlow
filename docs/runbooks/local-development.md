@@ -52,6 +52,10 @@ Start the frontend and set `TEST_FRONTEND_URL` to its origin before running the 
 
 Run `pnpm --filter @payflow/backend test:customers` with the built backend running against the same disposable database and Mailpit. The customer suite checks validation, role and tenant boundaries, and cursor pagination.
 
+## Live Groq drafting check
+
+The **Live Groq drafting** GitHub Actions workflow uses the `GROQ_API_KEY` Actions secret and runs against disposable PostgreSQL and Mailpit services. Push the code to `codex/groq-smoke` to trigger it while the workflow is on a development branch. The Actions UI can dispatch the workflow once it is available on the default branch. The check creates a synthetic invoice through the authenticated API, waits for a saved draft, and verifies that replaying the submission reuses the run.
+
 ## Phase 3 receivables
 
 Run `pnpm --filter @payflow/backend test:receivables` against the built backend with migrations and Mailpit running. The suite covers invoice issuance, payment idempotency and concurrency, and dispute history.

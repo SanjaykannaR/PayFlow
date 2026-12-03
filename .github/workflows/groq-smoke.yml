@@ -1,0 +1,63 @@
+name: Live Groq drafting
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/groq-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      POSTGRES_PASSWORD: payflow_ci_only
+      DATABASE_URL: postgresql://payflow:payflow_ci_only@127.0.0.1:5432/payflow
+      BETTER_AUTH_URL: http://127.0.0.1:3001
+      FRONTEND_ORIGIN: http://127.0.0.1:3000
+      SMTP_URL: smtp://127.0.0.1:1025
+      IDENTITY_EMAIL_FROM: payflow@example.test
+    steps:
+      - name: Check live test credential
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          if [[ -z "$GROQ_API_KEY" ]]; then
+            echo '::error::Add the GROQ_API_KEY repository Actions secret before running this test.'
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --locked --project services/ai
+      - run: pnpm --filter '@payflow/backend...' build
+      - run: docker compose up -d --wait postgres mailpit
+      - run: pnpm db:migrate
+      - name: Generate and verify a synthetic reminder
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PAYFLOW_TEST_LIVE_GROQ: "1"
+          OTEL_SDK_DISABLED: "true"
+        run: |
+          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          pnpm --filter @payflow/backend start &
+          backend_pid=$!
+          uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
+          ai_pid=$!
+          trap 'kill "$backend_pid" "$ai_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/api/v1/health > /dev/null
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health > /dev/null
+          pnpm --filter @payflow/backend test:collections:live
+      - name: Stop disposable test services
+        if: always()
+        run: docker compose down -v
