@@ -174,7 +174,8 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
       assert.equal(messages[0].Subject, rows[0].subject);
       const message = await fetch(new URL(`/api/v1/message/${messages[0].ID}`, mailpitOrigin));
       assert.equal(message.status, 200);
-      assert.equal((await message.json()).Text.trim(), rows[0].body.trim());
+      const normalizeMailBody = (value) => value.replace(/\r\n/g, "\n").trim();
+      assert.equal(normalizeMailBody((await message.json()).Text), normalizeMailBody(rows[0].body));
       await page.reload();
       await review.getByText("Delivery sent", { exact: true }).waitFor();
     } finally { await browser.close(); }
