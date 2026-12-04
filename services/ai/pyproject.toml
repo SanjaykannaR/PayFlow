@@ -6,6 +6,8 @@ dependencies = [
     "crewai>=1.15.48",
     "fastapi>=0.115,<1",
     "mcp<2",
+    "Pillow>=11,<14",
+    "pypdfium2>=4,<6",
     "uvicorn>=0.34,<1",
 ]
 

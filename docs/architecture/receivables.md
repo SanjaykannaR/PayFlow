@@ -1,22 +1,32 @@
 # Receivables API
 
+## Enterprise invoice contract
+
+Tenant members can read invoice records, PDF previews, and documents. Owners and admins can change drafts, issue invoices, record adjustments, upload documents, import batches, configure recurring drafts, and verify extracted data. Existing trusted-origin checks apply to writes. The following paths extend `/api/v1/orgs/{orgId}/invoices`.
+
+| Operation | Contract |
+| --- | --- |
+| `GET /` and `GET /{id}` | Include actual allocated receipts, GST, due and dispute state, days overdue, and current invoice risk. The list accepts `q` for invoice number or customer, `status` for document status, `partially_paid`, `paid`, `overdue`, or `disputed`, and `sort` for `newest`, `due`, or `balance`. Keep the same filters and sort when following the UUID cursor. Detail adds line items, credit notes, and document metadata. |
+| `POST /`, `PATCH /{id}`, `POST /{id}/issue` | Create or replace draft fields. Omit the number for an organization-scoped sequence. Explicit numbers are checked case-insensitively. Due dates can override customer terms. Drafts can be issued once. |
+| `POST /{id}/close` | Accepts `{status,reason}`. Cancel an unissued or unadjusted unpaid invoice, or write off the remaining balance of an issued invoice. An active dispute blocks closure. |
+| `POST /{id}/credit-notes` | Accepts `{amountPaise,taxPaise,reason}` and an Idempotency-Key UUID. Applied credit cannot exceed the remaining balance or either remaining tax/base component. |
+| `GET /{id}/activity` | Returns invoice and related payment, credit, dispute, attachment, and authorized communication audit data. |
+| `GET /{id}/pdf` | Returns the generated PDF. Pass `download=1` for an attachment. |
+| `POST /import` | Accepts `{csv}` with one row per line item, grouped by `invoiceKey`. Creates up to 100 draft lines in one transaction. Repeating an imported key with identical normalized invoice data returns a duplicate conflict, including for auto-numbered drafts. An invoice needs a due date, explicit payment terms, or saved customer terms. |
+| `POST /with-document` | Creates a draft and attaches its first document in one transaction. Accepts multipart `file` and a JSON `draft` field. |
+| `POST /{id}/documents`, `GET /{id}/documents/{documentId}` | Upload or download a PDF, PNG or JPEG. Files are private to the tenant. |
+| `POST /extract`, `POST /verified-extraction` | Extraction accepts multipart `file` and `consent=true`. The response contains suggestions and a proof bound to the source, tenant, and actor. Verified save accepts the original multipart `file` and JSON `review` with `proof`, reviewed `invoice`, and `approved: true`. Saving creates a draft only. |
+| `GET /{id}/recurrence`, `PUT /{id}/recurrence` | Read and configure monthly, quarterly, or annual recurrence from an issued invoice. The worker creates drafts and never issues, delivers, or collects them automatically. |
+
+Actual lifecycle values are draft, issued, cancelled, and written off. Unpaid, partially paid, paid, and overdue flags and active disputes are independent. Payment totals come from allocations. Credits and write-offs reduce open balances without increasing receipts. Historical analytics retain actual issue and payment events and apply credits and closure events by their UTC date. All money uses integer INR paise strings.
+
+Lines have positive integer quantities and unit prices, optional fixed discounts in paise, and a configured GST rate in basis points. Taxable base equals quantity times unit price less discount. Round combined tax half up at the line, then split intra-state tax equally with any odd paise assigned to the state or territory component. Inter-state tax is recorded as IGST. Rates and supply treatment are entered by the operator. PayFlow does not determine tax applicability, register e-invoices, or remit tax. [CBIC invoice and credit note rules](https://cbic-gst.gov.in/gst-invoice-rules.html)
+
+Validation returns 400, authentication or role failures return 401 or 403, invisible records return 404, duplicate or incompatible transitions return 409, and unavailable extraction returns 503. Stable note idempotency keys reject changed payloads. Recurring runs advance the persisted schedule transactionally with draft creation, and retry safely across workers. Upload limits and provider configuration are documented in the runbook.
+
 All routes are under `/api/v1/orgs/{orgId}`. Cookie sessions resolve current tenant membership. Members can read. Owners and admins can write from a trusted origin. All identifiers are UUIDs. Calendar dates use `YYYY-MM-DD`; timestamps use ISO 8601 UTC. All INR fields ending in `Paise` are decimal strings.
 
-## Invoices
-
-| Method and path | Input | Success |
-| --- | --- | --- |
-| GET `/invoices` | Optional `limit` (1–100, default 25) and `after` UUID | 200 with `{items,nextCursor}` ordered by UUID |
-| GET `/invoices/{invoiceId}` | — | 200 with the invoice and ordered line items |
-| POST `/invoices` | `{customerId, number, dueDate, items}` | 201 with a draft and line items |
-| PATCH `/invoices/{invoiceId}` | Same fields as create, replacing the draft | 200 with the revised draft |
-| POST `/invoices/{invoiceId}/issue` | — | 200 with the issued invoice |
-
-Each line has a description, whole-unit quantity from 1 to 100,000, and positive `unitPricePaise`. Accept 1–100 lines. Line totals are exact integer products, and the invoice total is their sum. Total is limited to 999,999,999,999,999 paise. Whole quantities and integer prices produce no fractional paise. There is no implicit tax or discount.
-
-An invoice contains `id`, `organizationId`, `customerId`, `number`, `status`, `dueDate`, `totalPaise`, `balancePaise`, `issuedAt`, `createdAt`, and `updatedAt`. A line adds `position` and `totalPaise` to its input fields. Invoice numbers are unique per organization. Drafts can be edited. Issuance freezes the draft and sets the issuance timestamp. Repeating issuance returns the existing issued invoice. Creation is a distinct submission and enforces the unique invoice number.
-
-List items also include `customerName` and `hasActiveDispute` so the invoice register can show customer and status in one request. An open or in-review dispute sets `hasActiveDispute`.
+Invoice directory responses are `{items,nextCursor}` with a default page size of 25 and a maximum of 100. Draft input accepts `customerId`, `items`, `number`, `dueDate`, `paymentTermsDays`, `gstMode`, `notes`, `sellerGstin`, `sellerAddress`, and `placeOfSupply`. Quantity ranges from 1 to 100,000 and the invoice total is limited to 999,999,999,999,999 paise. Each invoice accepts 1 to 100 lines. If only terms are supplied, the due date is calculated from the UTC draft date or the recurring occurrence. Issuance freezes the invoice and its billing parties. Repeat issuance returns the existing issued invoice.
 
 ## Payments
 

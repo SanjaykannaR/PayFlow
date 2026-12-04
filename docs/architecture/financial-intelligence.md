@@ -1,20 +1,42 @@
 # Financial intelligence
 
-The workspace helps a finance operator decide which invoices to chase and how much cash to expect. The dashboard uses this layout.
+## Overview dashboard contract
 
-```text
-PayFlow rail    Organization switcher             Settings
-               Receivables overview               Open invoices
-               Outstanding hero | Overdue | Disputed | Due in 7 days
-               Receivables aging           Expected inflows
-               Invoices needing attention
-```
+The existing organization switcher sets the active tenant. The dashboard and its links carry inclusive UTC `from` and `to` dates. The default is the last 30 days, including today. A supplied range must contain 1–366 days and end on or before today. Comparison uses the immediately preceding range of equal length. Stock metrics are measured at each range's closing date; flow metrics count events inside each range.
 
-On narrow screens the rail becomes a compact horizontal navigation, charts stack, and invoice rows wrap without hiding amounts or risk reasons. Synthetic overdue, partial, and disputed balances favor a prominent outstanding total and direct invoice links. Organization administration lives behind a disclosure beside the switcher so the overview can begin near the top of the viewport.
+| KPI | Definition |
+| --- | --- |
+| Total outstanding | Issued invoice totals less allocated payments received by the closing date, summed only for positive balances. |
+| Total overdue | Outstanding balance on invoices due before the closing date. |
+| Total collected | Payment transaction amounts received in the range, counted once per payment regardless of allocation count. |
+| Disputed amount | Outstanding balance on invoices with any open or in-review dispute at the close, counted once per invoice. This is a subset of outstanding and can overlap overdue. |
+| Due within seven days | Outstanding balance due from the closing date through seven days later, inclusive. |
+| High-risk customers | Distinct customers whose highest open invoice score at the close is at least 60. The risk distribution covers customers with an open balance. |
+| Collection efficiency | Amount received by the close against invoices due within the period, divided by the original issued total of that same invoice cohort. Includes amounts received before the period for those invoices. |
+| Average days to payment | Unweighted mean of UTC days from issuance to the last receipt for invoices that became fully paid in the period. Negative intervals from backdated receipts are floored at zero. Partial payments contribute only when the invoice is fully paid. |
 
-The existing DesignLang reference informs the use of dark ink, layered surfaces and a saturated accent. The PayFlow palette uses navy `#102338`, canvas `#f4f7fb`, white `#ffffff`, teal `#08796a`, mint `#a6f6d5`, and overdue `#a34022`. Workspace screens use the system sans with 14 px labels, 16 px body text, and 28–44 px headings and totals. Amounts use tabular numerals. Brief transitions reveal cards and plot values; reduced-motion users see the final state immediately.
+Money is serialized in integer INR paise strings. Efficiency uses basis points and payment days use hundredths of a day, rounded half up. An empty denominator yields null. The 7/30/60/90-day forecast excludes disputed balances and uses the existing deterministic full-collection assumptions. Monthly trends use invoice issuance dates and payment receipt dates within the selected range. Pending approvals show the live queue regardless of report range. Recent transactions and collection runs use the selected range. Net cash projection requires cash balances and expense records.
 
-## Analytics API
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/v1/orgs/{orgId}/analytics/overview?from=&to=` | Period, previous period, both KPI sets, aging, forecast, monthly trends, risk distribution, overdue customers, deadlines, selected-period activity and live approval queue. |
+| `GET /api/v1/orgs/{orgId}/analytics/overview/details?from=&to=&view=&page=` | Filtered, 25-row drill-down with total and page number. Views cover the KPI cohorts, aging, forecast, risk, monthly issuance and receipts, and overdue invoices per customer. |
+| `GET /api/v1/orgs/{orgId}/analytics/overview.csv?from=&to=` | CSV attachment with the selected and comparison KPI values, aging, forecast, and monthly trends. |
+| `POST /api/v1/orgs/{orgId}/analytics/overview/insights` | Owner/admin-only generation. Accepts JSON `{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }` and returns brief suggestions linked to aggregate dashboard metrics. |
+
+All reads require authenticated tenant membership. Approval and AI activity details require the current owner or admin role. Invalid identifiers, date ranges, filter values, or page values return 400; missing sessions return 401; nonmembership returns 403. Reads have no idempotency key and do not change financial records.
+
+Financial insights use the configured FastAPI and Groq service. The backend sends aggregate metrics only and audits each generation attempt and outcome. Identical aggregate inputs reuse the stored result. New attempts are limited to one per tenant per minute. Suggestions are internal text for review. They have no tools, delivery access, or financial mutation capability. Requests can return 409 when there is no qualifying data, 429 while another request is running or cooling down, 502 for a provider failure, or 503 when generation is disabled. The overview includes stored suggestions only when their input signature matches the selected report.
+
+Historical snapshots use issued timestamps, allocation receipt dates, and the last dispute transition before the close. Backdated receipts affect their recorded business date. Customer names come from the current customer directory. Payment drill-downs represent each receipt once and link to an invoice from that receipt when an allocation exists.
+
+### Overview verification
+
+The production builds and TypeScript checks passed. Twenty-one Node.js tests and four Python tests passed. The Playwright coverage in baseline CI exercises date filters, exact payment totals, chart drill-downs, CSV downloads, refresh, and narrow viewports. Local Chrome review covered organization switching and preserved report dates. API tests also covered historical dispute states, tenant and role isolation, insight reuse, and role revocation while the provider is running. The existing live reminder release workflow was excluded from the local suite. No lint command is configured.
+
+The Overview presents the organization switcher, date range, refresh, and CSV export near the top, followed by KPI comparisons, charts, and operations queues. The existing purple workspace palette and tabular amounts carry through to the drill-downs. On mobile, charts stack and financial rows wrap within the viewport. Chart marks and KPI cards are keyboard-accessible links to the records behind their values.
+
+## Existing receivables snapshot API
 
 `GET /api/v1/orgs/{orgId}/analytics/receivables` returns a tenant snapshot for members. It uses the current UTC calendar date and returns that `asOf` date. Amounts are decimal strings of integer INR paise. Draft and fully paid invoices are excluded. An invoice is overdue when its due date precedes `asOf`. Overdue and disputed amounts can overlap. Aging buckets are current, 1–30, 31–60, 61–90, and 91+ days past due. The attention queue shows up to five overdue or actively disputed invoices sorted by descending risk score and balance, then ascending ID.
 

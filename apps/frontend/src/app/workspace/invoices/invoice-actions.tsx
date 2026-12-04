@@ -5,28 +5,43 @@ import { ArrowDownRight, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import type { Customer } from "../customers/customer-manager";
-import { displayDate, invoiceStatus, parseRupees, rupeeInput, rupees, statusLabel, type Dispute, type Invoice, type Payment } from "./receivables";
+import { displayDate, parseRupees, rupeeInput, rupees, statusLabel, type Dispute, type Invoice, type Payment } from "./receivables";
+import { ExtractionBox, multipartInvoice, type ExtractionReview } from "./invoice-intake";
+import { InvoiceStatusPills } from "./invoice-status-pills";
 import styles from "./invoice-workspace.module.css";
 
 export function InvoiceActions({ prefix, invoice, customers, editable, payments, disputes, dispute, disputeLinks,
-  paymentNext, disputeNext, customerName, today, hasActiveDispute }: {
+  paymentNext, disputeNext, customerName, today }: {
   prefix: string; invoice: Invoice | null; customers: Customer[]; editable: boolean;
   payments: Payment[]; disputes: Dispute[]; dispute: Dispute | null;
   disputeLinks: Record<string, string>; paymentNext: string | null; disputeNext: string | null;
-  customerName?: string; today: string; hasActiveDispute?: boolean;
+  customerName?: string; today: string;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [review, setReview] = useState<ExtractionReview | null>(null);
   const initialLines = invoice?.items.length || 1;
   const [rows, setRows] = useState(() => Array.from({ length: initialLines }, (_, index) => index));
   const nextRow = useRef(initialLines);
   const paymentKey = useRef<{ payload: string; key: string } | null>(null);
+  const suggestedDue = useRef("");
   const invoicePath = invoice ? `/invoices/${invoice.id}` : "/invoices";
   const outstanding = invoice?.status === "issued" && invoice.balancePaise !== "0";
-  const activeDispute = hasActiveDispute ?? disputes.some(({ status }) => status === "open" || status === "in_review");
-  const state = invoice ? invoiceStatus(invoice, today, activeDispute) : null;
+  const activeDispute = invoice?.hasActiveDispute;
+  const source = invoice ?? review?.suggestions;
+  const suggestedCustomer = review?.suggestions.customerName?.trim().toLowerCase();
+  const selectedCustomer = invoice?.customerId ?? (suggestedCustomer ? customers.find((customer) =>
+    [customer.name, customer.companyName].some((name) => name?.trim().toLowerCase() === suggestedCustomer))?.id : undefined);
+
+  function setSource(value: ExtractionReview | null) {
+    setReview(value);
+    const length = value?.suggestions.items?.length || 1;
+    setRows(Array.from({ length }, (_, index) => index));
+    nextRow.current = length;
+    suggestedDue.current = "";
+  }
 
   async function mutate(path: string, options: {
     body?: object; method?: "POST" | "PATCH"; key?: string; success: string;
@@ -62,14 +77,40 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
         description: fields.get(`description-${row}`),
         quantity: Number(fields.get(`quantity-${row}`)),
         unitPricePaise: parseRupees(fields.get(`price-${row}`)),
+        discountPaise: parseRupees(fields.get(`discount-${row}`) || "0"),
+        gstRateBps: Number(parseRupees(fields.get(`gst-${row}`) || "0")),
+        kind: fields.get(`kind-${row}`),
+        taxCode: fields.get(`code-${row}`) || null,
       }));
     } catch (cause) {
       setError((cause as Error).message);
       return;
     }
-    const result = await mutate(invoicePath, { method: invoice ? "PATCH" : "POST",
-      body: { customerId: fields.get("customerId"), number: fields.get("number"), dueDate: fields.get("dueDate"), items },
-      success: "Draft saved." });
+    const terms = fields.get("paymentTermsDays");
+    const body = { customerId: fields.get("customerId"), number: fields.get("number") || null, dueDate: fields.get("dueDate") || null,
+      gstMode: fields.get("gstMode"), paymentTermsDays: terms ? Number(terms) : null, notes: fields.get("notes") || null,
+      sellerGstin: fields.get("sellerGstin") || null, sellerAddress: fields.get("sellerAddress") || null,
+      placeOfSupply: fields.get("placeOfSupply") || null, items };
+    const attachment = fields.get("attachment");
+    if (!invoice && (review || (attachment instanceof File && attachment.size))) {
+      const upload = new FormData();
+      if (review) {
+        upload.set("file", review.file);
+        upload.set("review", JSON.stringify({ approved: fields.has("verified"), proof: review.proof, invoice: body }));
+      } else if (attachment instanceof File) {
+        upload.set("file", attachment);
+        upload.set("draft", JSON.stringify(body));
+      }
+      setPending(true);
+      setError("");
+      try {
+        const result = await multipartInvoice(`${prefix}/invoices/${review ? "verified-extraction" : "with-document"}`, upload);
+        router.replace(`/workspace/invoices?invoice=${result.id}`);
+      } catch (cause) { setError((cause as Error).message); }
+      finally { setPending(false); }
+      return;
+    }
+    const result = await mutate(invoicePath, { method: invoice ? "PATCH" : "POST", body, success: "Draft saved." });
     if (!result) return;
     if (invoice) router.refresh();
     else router.replace(`/workspace/invoices?invoice=${result.id}`);
@@ -118,40 +159,81 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
   return (
     <section className={`surface @container ${styles.invoiceDetail}`}>
       <div className={styles.detailHeader}>
-        <div><h2>{invoice?.number ?? "New invoice"}</h2>{customerName && <p>{customerName}</p>}</div>
-        {state && <span className="status-tag" data-tone={state.tone}>{state.label}</span>}
+        <div><h2>{invoice?.number ?? "New invoice"}</h2>{customerName && invoice && <p>
+          <Link className="text-brand-hover hover:underline" href={`/workspace/customers/${invoice.customerId}`}>{customerName}</Link>
+        </p>}</div>
+        {invoice && <InvoiceStatusPills invoice={invoice} />}
       </div>
       {invoice && <dl className={styles.amounts}>
-        <div><dt>{invoice.status === "draft" ? "Draft total" : "Outstanding"}</dt><dd>{rupees(invoice.balancePaise)}</dd></div>
-        {invoice.status === "issued" && <div><dt>Invoice total</dt><dd>{rupees(invoice.totalPaise)}</dd></div>}
+        <div><dt>Invoice total</dt><dd>{rupees(invoice.totalPaise)}</dd></div>
+        <div><dt>GST</dt><dd>{rupees(invoice.taxPaise)}</dd></div>
+        <div><dt>Paid</dt><dd>{rupees(invoice.paidPaise)}</dd></div>
+        <div><dt>Outstanding</dt><dd>{invoice.status === "draft" ? "—" : rupees(invoice.balancePaise)}</dd></div>
+        <div><dt>Issue date</dt><dd>{invoice.issuedAt ? displayDate(invoice.issuedAt.slice(0, 10)) : "Not issued"}</dd></div>
         <div><dt>Due date</dt><dd><time dateTime={invoice.dueDate}>{displayDate(invoice.dueDate)}</time></dd></div>
       </dl>}
+      {invoice?.risk && <p className="text-sm text-muted">{invoice.risk.level} risk · {invoice.risk.score}/100
+        {invoice.risk.reasons.length ? ` · ${invoice.risk.reasons.join(" · ")}` : ""}</p>}
+      {invoice?.notes && invoice.status !== "draft" && <p className="whitespace-pre-line text-sm text-muted">{invoice.notes}</p>}
       {editable && outstanding && <div className="flex flex-wrap gap-2">
         <a className="primary" href="#record-payment"><ArrowDownRight size={16} aria-hidden="true" />Record payment</a>
         <a className="secondary" href="#invoice-reminders"><Mail size={16} aria-hidden="true" />Payment reminders</a>
       </div>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {editable && !invoice && <ExtractionBox prefix={prefix} reviewing={!!review} onReview={setSource} onReset={() => setSource(null)} />}
+      {review?.suggestions.customerName && <p className="text-sm text-muted">Customer identified in source: {review.suggestions.customerName}</p>}
       {editable && (!invoice || invoice.status === "draft") && (
-        customers.length ? <form className="grid gap-4" onSubmit={save}>
+        customers.length ? <form key={review?.proof ?? "draft"} className="grid gap-4" onSubmit={save} aria-label="Invoice draft">
           <div className="grid gap-3 @lg:grid-cols-3">
-            <label>Customer<select name="customerId" required defaultValue={invoice?.customerId ?? ""}>
+            <label>Customer<select name="customerId" required defaultValue={customers.some(({ id }) => id === selectedCustomer) ? selectedCustomer : ""}
+              onChange={(event) => {
+                if (invoice) return;
+                const due = event.currentTarget.form?.elements.namedItem("dueDate");
+                const days = customers.find(({ id }) => id === event.currentTarget.value)?.paymentTermsDays;
+                const terms = event.currentTarget.form?.elements.namedItem("paymentTermsDays");
+                if (terms instanceof HTMLInputElement) terms.placeholder = days == null ? "Optional" : `${days} customer default`;
+                if (!(due instanceof HTMLInputElement) || (due.value && due.value !== suggestedDue.current)) return;
+                suggestedDue.current = days == null ? "" : new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
+                due.value = suggestedDue.current;
+              }}>
               <option value="" disabled>Select a customer</option>
               {customers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select></label>
-            <label>Invoice number<input name="number" maxLength={48} defaultValue={invoice?.number} required /></label>
-            <label>Due date<input name="dueDate" type="date" defaultValue={invoice?.dueDate} required /></label>
+            <label>Invoice number<input name="number" maxLength={48} placeholder="Generated if left blank" defaultValue={source?.number} /></label>
+            <label>Due date<input name="dueDate" type="date" defaultValue={source?.dueDate} /></label>
+            <label>Payment terms (days)<input name="paymentTermsDays" type="number" min={0} max={365} placeholder="Use customer terms"
+              defaultValue={invoice?.paymentTermsDays ?? ""} /></label>
+            <label>GST treatment<select name="gstMode" defaultValue={source?.gstMode ?? "none"}>
+              <option value="none">No GST</option><option value="intra">CGST and SGST</option>
+              <option value="union">CGST and UTGST</option><option value="inter">IGST</option>
+            </select></label>
+            <label>Place of supply<input name="placeOfSupply" maxLength={120} defaultValue={invoice?.placeOfSupply ?? ""} /></label>
+            <label>Seller GSTIN<input name="sellerGstin" maxLength={15} defaultValue={invoice?.sellerGstin ?? ""} /></label>
+            <label className="@lg:col-span-2">Seller address<textarea name="sellerAddress" maxLength={650} rows={2}
+              defaultValue={invoice?.sellerAddress ?? ""} /></label>
           </div>
           <fieldset className="grid gap-3">
             <legend className="mb-2 font-medium">Line items</legend>
-            {rows.map((row) => <div key={row} className="grid items-end gap-3 @lg:grid-cols-[2fr_1fr_1fr_auto]">
-              <label>Description<input name={`description-${row}`} maxLength={240} defaultValue={invoice?.items[row]?.description} required /></label>
-              <label>Quantity<input name={`quantity-${row}`} type="number" min={1} max={100000} defaultValue={invoice?.items[row]?.quantity ?? 1} required /></label>
-              <label>Unit price (₹)<input name={`price-${row}`} inputMode="decimal" defaultValue={rupeeInput(invoice?.items[row]?.unitPricePaise)} required /></label>
+            {rows.map((row) => <div key={row} className="grid grid-cols-2 items-end gap-3 rounded-xl border border-line p-3 @lg:grid-cols-4">
+              <label className="col-span-2">Description<input name={`description-${row}`} maxLength={240} defaultValue={source?.items?.[row]?.description} required /></label>
+              <label>Type<select name={`kind-${row}`} defaultValue={source?.items?.[row]?.kind ?? "product"}>
+                <option value="product">Product</option><option value="service">Service</option></select></label>
+              <label>HSN/SAC<input name={`code-${row}`} inputMode="numeric" maxLength={8} defaultValue={source?.items?.[row]?.taxCode ?? ""} /></label>
+              <label>Quantity<input name={`quantity-${row}`} type="number" min={1} max={100000} defaultValue={source?.items?.[row]?.quantity ?? 1} required /></label>
+              <label>Unit price (₹)<input name={`price-${row}`} inputMode="decimal" defaultValue={rupeeInput(source?.items?.[row]?.unitPricePaise)} required /></label>
+              <label>Discount (₹)<input name={`discount-${row}`} inputMode="decimal" defaultValue={rupeeInput(source?.items?.[row]?.discountPaise)} /></label>
+              <label>GST rate (%)<input name={`gst-${row}`} type="number" min={0} max={40} step="0.01"
+                defaultValue={source?.items?.[row]?.gstRateBps != null ? source.items[row].gstRateBps / 100 : ""} /></label>
               <button type="button" disabled={pending || rows.length === 1} className="pb-2 text-left text-blue-800"
                 onClick={() => setRows(rows.filter((item) => item !== row))}>Remove</button>
             </div>)}
           </fieldset>
+          <label>Invoice notes<textarea name="notes" rows={3} maxLength={2000} defaultValue={invoice?.notes ?? ""} /></label>
+          {!invoice && !review && <label>Attachment (optional)<input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg" /></label>}
+          {review && <label className="flex items-center gap-2">
+            <input type="checkbox" required name="verified" className="m-0 w-auto" />I verified the invoice fields against the source document
+          </label>}
           <div className="flex flex-wrap gap-3">
             <button type="button" disabled={pending || rows.length >= 100} className="text-blue-800 underline"
               onClick={() => { setRows([...rows, nextRow.current]); nextRow.current += 1; }}>Add line item</button>
@@ -169,21 +251,24 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
         </label>
         <button className="primary" disabled={pending}>Issue invoice</button>
       </form>}
-      {invoice && (invoice.status === "issued" || !editable) && <section className={styles.detailSection}>
+      {invoice && (invoice.status !== "draft" || !editable) && <section className={styles.detailSection}>
         <h3>Line items</h3>
         <ul className={styles.lineItems}>
           {invoice.items.map((item, index) => <li key={index}>
-            <div><strong>{item.description}</strong><p>{item.quantity} × {rupees(item.unitPricePaise)}</p></div>
+            <div><strong>{item.description}</strong><p>{item.kind} · {item.quantity} × {rupees(item.unitPricePaise)}
+              {item.taxCode ? ` · ${item.taxCode}` : ""}</p>
+            <p>Discount {rupees(item.discountPaise)} · GST {item.gstRateBps / 100}% ({rupees(item.taxPaise)})</p></div>
             <span>{rupees(item.totalPaise)}</span>
           </li>)}
         </ul>
       </section>}
 
-      {invoice?.status === "issued" && <>
+      {invoice?.issuedAt && <>
         <section className={styles.detailSection}>
-          <h3>Payments</h3>
+          <h3>Payment allocation history</h3>
           {payments.length ? <ul className="grid gap-2">
-            {payments.map((payment) => <li key={payment.id}>{payment.receivedOn} · {rupees(payment.amountPaise)} payment total</li>)}
+            {payments.map((payment) => <li key={payment.id}>{displayDate(payment.receivedOn)} · {rupees(payment.allocatedPaise ?? payment.amountPaise)} allocated
+              {payment.allocatedPaise && payment.allocatedPaise !== payment.amountPaise && ` · ${rupees(payment.amountPaise)} receipt total`}</li>)}
           </ul> : <p className="text-muted">No payments recorded for this invoice.</p>}
           {paymentNext && <Link href={paymentNext} className="text-blue-800 underline">Next payments</Link>}
           {editable && outstanding && <form id="record-payment" className={styles.actionForm} onSubmit={recordPayment}>

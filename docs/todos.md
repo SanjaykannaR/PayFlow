@@ -4,9 +4,9 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
-- Phases 1–4 are complete. The implementation and UI refresh are on [`sanjay`](https://github.com/SanjaykannaR/PayFlow/tree/sanjay) at commit `45ad6d0`.
-- Resume with Phase 5, AI collections and audit. Start by defining the tenant-scoped MCP tools for reading receivables and drafting reminders. Keep human approval tied to the exact recipient and draft before delivery.
-- Local verification for this checkpoint passed the production build, 14 tests, and Chrome checks for desktop, mobile, and reduced motion. [GitHub Actions passed for this checkpoint](https://github.com/SanjaykannaR/PayFlow/actions/runs/46604901130). See the [local development runbook](runbooks/local-development.md) for startup and demo data.
+- Phases 1–5 are complete. The redesigned workspace is on [`sanjay`](https://github.com/SanjaykannaR/PayFlow/tree/sanjay) at `432c02d`. The latest verified code checkpoint is `68ca25e`.
+- [Baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and the [live release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed for that checkpoint. Both workflows now use `pnpm/action-setup@v5`, and neither log contained the Node.js 20 deprecation warning.
+- Resume with Phase 6. Select a persistent staging host, deploy and seed it, and verify the demo against the staging URL. Jest and Vitest remain open under the original test plan. See the [local development runbook](runbooks/local-development.md) for startup, seeding, tests, and recovery.
 
 ## Phase 1 — Repository and foundations
 
@@ -43,7 +43,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 - Redis was healthy in Docker Desktop and returned `PONG`. Early migration and integration verification used a temporary PostgreSQL cluster. The installed Windows PostgreSQL service on port 5432 was later configured for local development, and the project migrations and backend health check passed.
 - The authenticated workspace redirects guests to sign-in, displays the signed-in user's organizations, and persists the selection. The Next.js production build passed with Webpack after a Turbopack worker error in the Windows sandbox. All three integration tests passed against Windows PostgreSQL 18, including the frontend auth proxy and workspace flow. The new test is included in CI.
 - Verification and invitation mail reached Docker Desktop Mailpit. The integration suite followed the emailed verification link and checked that the verified recipient could accept the invitation. Redis and Mailpit both reported healthy.
-- Worker authorization is tracked with the first tenant-scoped BullMQ processor in Phase 5.
+- Phase 5 verified current tenant membership and role enforcement in the BullMQ delivery worker.
 
 ## Phase 3 — Receivables and disputes
 
@@ -54,9 +54,13 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [x] Build dispute tracking, status transitions, and history.
 - [x] Seed two synthetic MSME organizations with open, overdue, partially paid, and disputed invoices.
 - [x] Test exact balances, concurrent allocations, overpayment prevention, retries, and dispute transitions.
+- [x] Extend Invoices with GST and discounts, independent document and payment states, credit notes, write-offs, private attachments, and an activity timeline.
+- [x] Add invoice PDFs, atomic CSV draft import, recurring drafts, and AI-assisted intake with human verification.
+- [ ] Verify AI-assisted invoice extraction against the provider configured for deployment.
 
 ### Phase 3 verification
 
+- Enterprise Invoices passed PostgreSQL integration tests for numbering, batch rollback, document and extraction boundaries, exact GST and ledger adjustments, and concurrent recurring draft generation. The workspace passed Playwright checks for invoice filtering, detail, and a 320 px mobile viewport. The generated sample PDF was rendered and reviewed.
 - The customer migration and API passed locally on Windows PostgreSQL 18 with Docker Desktop Mailpit. The tests cover field validation, pagination, owner and admin writes, member and cross-tenant denials, membership revocation, and the OpenAPI cookie contract. The Phase 2 identity tests passed again.
 - The first build exposed conflicting Drizzle package instances across workspace packages. The shared database package now supplies the schema and query primitives, and the backend build passes.
 - The customer and invoice workspaces passed HTTP integration tests through the Next.js frontend. The first invoice workspace build rejected BigInt literals at the project's TypeScript target. Replacing the literals with a BigInt constant resolved the failure without changing the target.
@@ -74,6 +78,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 - Vercel Web Interface Guidelines and the existing DesignLang export informed the design. The receivables suite covers exact balances, aging boundaries, scored risk reasons, disputed balance exclusion, and cumulative forecasts.
 - The frontend production build and 14 unit and integration tests passed against disposable Windows PostgreSQL and Docker Mailpit. Chrome review at 1440 px and 390 px checked page width, keyboard focus, forecast disclosure, and invoice navigation. Playwright was used after the Agent Browser executable failed to launch on Windows.
 - The workspace visual refresh adds adaptive navigation, a compact settings disclosure, animated charts, and a matching sign-in screen. Chrome review also checks reduced motion at 320 px and Escape-to-close behavior in workspace settings.
+- The redesign at `432c02d` applies Geist typography and a lavender and indigo palette across the shell, dashboard, customers, invoices, reminders, and sign-in. The invoice register shows customer and dispute status, with a split view on desktop and a full-width detail view on mobile. Local production builds, type checks, and receivables tests passed. Chrome verified the seeded workspace at desktop, 390 px, and 320 px widths, including reduced motion and execution history.
 
 ## Phase 5 — AI collections and audit
 
@@ -99,13 +104,16 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 - The hosted release demo uses a fresh stack on GitHub Actions with a seeded synthetic dataset. A persistent staging deployment remains open until a hosting target is selected.
 
-- [ ] Deploy staging and load synthetic demo data.
-- [ ] Document setup, migrations, seeding, test commands, and recovery.
-- [ ] Run Jest, Vitest, Python tests, and Playwright against the assembled stack.
+- [ ] Select a staging host, deploy PayFlow, seed synthetic demo data, and verify the demo and test inbox against the staging URL.
+- [x] Document local setup, migrations, seeding, test commands, and recovery.
+- [x] Run the existing Node.js, Python, and Playwright suites against the hosted test stack.
+- [ ] Add and run the Jest and Vitest suites specified in the original test plan.
 - [x] Verify invoice issuance, partial payment, updated analytics, and approved reminder delivery in the demo.
-- [ ] Record release verification results and remaining limitations.
+- [x] Record the hosted release verification results and current limitations.
 
 ### Phase 6 verification
 
 - [Baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47040400638) and the [release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47040400278) passed at `0f4f171`. The hosted stack replayed the synthetic seed, verified the outstanding balance moved from 30,003 to 20,003 paise after partial payment, and used Chromium to review and send an approved reminder. Mailpit verified one matching email. The first release run reached Mailpit and exposed normal SMTP CRLF conversion; the test now normalizes line endings before comparing message text.
 - The repository runs backend tests with Node's test runner, Python tests with `unittest`, and the browser demo with Playwright. Jest and Vitest suites are still absent. Hosted verification is disposable and uses Mailpit. Persistent staging and staging mail configuration remain open.
+- The local browser preview was refreshed with two synthetic organizations, 10 customers, 18 invoices, and four sample reminder drafts. The preview contains overdue, partially paid, paid, and disputed invoices. The hosted seed remains the reproducible setup for a fresh test instance.
+- The latest [baseline run](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and [live release run](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed at `68ca25e`. The live run verified the redesigned workspace against Groq and Mailpit. Updating both workflows to `pnpm/action-setup@v5` cleared the Node.js 20 warning.

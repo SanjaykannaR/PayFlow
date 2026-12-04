@@ -13,7 +13,11 @@ type Content = { subject: string; body: string };
 const scope = (orgId: string, draftId: string) =>
   and(eq(reminderDrafts.organizationId, orgId), eq(reminderDrafts.id, draftId));
 
-function approvalScope(orgId: string, draftId: string, revision: number) {
+function approvalScope(
+  orgId: string | typeof reminderDrafts.organizationId,
+  draftId: string | typeof reminderDrafts.id,
+  revision: number | typeof reminderDrafts.revision,
+) {
   return and(eq(reminderApprovals.organizationId, orgId), eq(reminderApprovals.draftId, draftId),
     eq(reminderApprovals.revision, revision));
 }
@@ -60,18 +64,52 @@ export async function lockDraft(tx: Transaction, orgId: string, id: string, revi
   return { draft, invoice, recipient: customer.email };
 }
 
-export async function requireReminderEligibility(tx: Transaction, orgId: string, invoice: Awaited<ReturnType<typeof findInvoice>>) {
-  const [activeDispute] = await tx.select({ id: disputes.id }).from(disputes).where(and(
-    eq(disputes.organizationId, orgId), eq(disputes.invoiceId, invoice.id),
+function activeDisputes(
+  tx: Transaction, orgId: string, invoiceId: string | typeof invoices.id,
+) {
+  return tx.select({ id: disputes.id }).from(disputes).where(and(
+    eq(disputes.organizationId, orgId), eq(disputes.invoiceId, invoiceId),
     sql`${disputes.status} in ('open', 'in_review')`,
-  )).limit(1);
+  ));
+}
+
+export async function requireReminderEligibility(tx: Transaction, orgId: string, invoice: Awaited<ReturnType<typeof findInvoice>>) {
+  const [activeDispute] = await activeDisputes(tx, orgId, invoice.id).limit(1);
   if (invoice.status !== "issued" || invoice.balancePaise === 0n || activeDispute) {
     throw new ConflictException("This invoice is ineligible for a reminder");
   }
+  const [customer] = await tx.select({ archivedAt: customers.archivedAt, preference: customers.collectionPreference })
+    .from(customers).where(and(eq(customers.organizationId, orgId), eq(customers.id, invoice.customerId))).for("share");
+  if (customer.archivedAt || customer.preference === "paused") {
+    throw new ConflictException("Collections are paused for this customer");
+  }
+}
+
+export function eligibleReminderDrafts(tx: Transaction, orgId: string) {
+  const approvals = tx.select({ id: reminderApprovals.id }).from(reminderApprovals)
+    .where(approvalScope(reminderDrafts.organizationId, reminderDrafts.id, reminderDrafts.revision));
+  return tx.select({ id: reminderDrafts.id, invoiceId: sql<string>`${invoices.id}`.as("invoice_id"),
+    number: invoices.number, date: reminderDrafts.createdAt }).from(reminderDrafts)
+    .innerJoin(collectionRuns, and(eq(collectionRuns.organizationId, reminderDrafts.organizationId),
+      eq(collectionRuns.id, reminderDrafts.runId)))
+    .innerJoin(invoices, and(eq(invoices.organizationId, collectionRuns.organizationId), eq(invoices.id, collectionRuns.invoiceId)))
+    .innerJoin(customers, and(eq(customers.organizationId, invoices.organizationId), eq(customers.id, invoices.customerId)))
+    .where(and(eq(reminderDrafts.organizationId, orgId), eq(customers.email, reminderDrafts.recipient),
+      sql`${customers.archivedAt} is null`, eq(customers.collectionPreference, "email"),
+      eq(invoices.status, "issued"), gt(invoices.balancePaise, 0n),
+      sql`not exists (${approvals})`, sql`not exists (${activeDisputes(tx, orgId, invoices.id)})`))
+    .as("eligible_drafts");
 }
 
 export class RemindersService {
   constructor(private readonly access: TenantAccess) {}
+
+  pendingCount(headers: Headers, orgId: string) {
+    return this.access.within(headers, orgId, "owner_read", async (tx) => {
+      const [result] = await tx.select({ count: sql<number>`count(*)`.mapWith(Number) }).from(eligibleReminderDrafts(tx, orgId));
+      return result;
+    });
+  }
 
   list(headers: Headers, orgId: string, limit: number, after?: string, invoiceId?: string) {
     return this.access.within(headers, orgId, "owner_read", async (tx) => {

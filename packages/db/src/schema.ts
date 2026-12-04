@@ -1,4 +1,4 @@
-import { bigint, check, date, foreignKey, index, integer, jsonb, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 import { payflow } from "./namespace.js";
@@ -44,19 +44,103 @@ export const customers = payflow.table("customers", {
   id: uuid().notNull().defaultRandom(),
   name: varchar({ length: 160 }).notNull(),
   email: varchar({ length: 254 }),
+  companyName: varchar("company_name", { length: 160 }),
+  contactPerson: varchar("contact_person", { length: 160 }),
+  phone: varchar({ length: 32 }),
+  gstin: varchar({ length: 15 }),
+  billingAddress: varchar("billing_address", { length: 650 }),
+  paymentTermsDays: integer("payment_terms_days"),
+  creditLimitPaise: bigint("credit_limit_paise", { mode: "bigint" }),
+  collectionPreference: text("collection_preference", { enum: ["email", "paused"] }).notNull().default("email"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [primaryKey({ columns: [table.organizationId, table.id] })]);
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("customer_org_gstin_unique").on(table.organizationId, table.gstin),
+  check("customer_credit_limit_check", sql`${table.creditLimitPaise} > 0`),
+  check("customer_payment_terms_check", sql`${table.paymentTermsDays} between 0 and 365`),
+  check("customer_collection_preference_check", sql`${table.collectionPreference} in ('email','paused')`),
+]);
+
+export const customerContacts = payflow.table("customer_contacts", {
+  organizationId: uuid("organization_id").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  name: varchar({ length: 160 }).notNull(),
+  email: varchar({ length: 254 }),
+  phone: varchar({ length: 32 }),
+  role: varchar({ length: 80 }),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.customerId, table.id] }),
+  foreignKey({ name: "customer_contact_tenant_fk", columns: [table.organizationId, table.customerId],
+    foreignColumns: [customers.organizationId, customers.id] }).onDelete("cascade"),
+]);
+
+export const customerNotes = payflow.table("customer_notes", {
+  organizationId: uuid("organization_id").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  actorId: text("actor_id").notNull(),
+  body: varchar({ length: 2000 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.customerId, table.id] }),
+  foreignKey({ name: "customer_note_tenant_fk", columns: [table.organizationId, table.customerId],
+    foreignColumns: [customers.organizationId, customers.id] }).onDelete("cascade"),
+]);
+
+export const paymentPromises = payflow.table("payment_promises", {
+  organizationId: uuid("organization_id").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  dueDate: date("due_date").notNull(),
+  amountPaise: bigint("amount_paise", { mode: "bigint" }).notNull(),
+  note: varchar({ length: 500 }),
+  status: text({ enum: ["open", "kept", "cancelled"] }).notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedOn: date("resolved_on"),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.customerId, table.id] }),
+  foreignKey({ name: "payment_promise_customer_tenant_fk", columns: [table.organizationId, table.customerId],
+    foreignColumns: [customers.organizationId, customers.id] }).onDelete("cascade"),
+  check("payment_promise_amount_check", sql`${table.amountPaise} > 0`),
+  check("payment_promise_status_check", sql`(${table.status} = 'open' and ${table.resolvedOn} is null)
+    or (${table.status} in ('kept','cancelled') and ${table.resolvedOn} is not null)`),
+]);
+
+export type InvoiceParties = {
+  seller: string; buyer: string; buyerGstin: string | null; buyerAddress: string | null;
+};
+
+export const invoiceNumberSequences = payflow.table("invoice_number_sequences", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  kind: text({ enum: ["invoice", "credit"] }).notNull(),
+  lastNumber: integer("last_number").notNull(),
+}, (table) => [primaryKey({ columns: [table.organizationId, table.kind] })]);
 
 export const invoices = payflow.table("invoices", {
   organizationId: uuid("organization_id").notNull().references(() => organizations.id),
   id: uuid().notNull().defaultRandom(),
   customerId: uuid("customer_id").notNull(),
   number: varchar({ length: 48 }).notNull(),
-  status: text({ enum: ["draft", "issued"] }).notNull().default("draft"),
+  status: text({ enum: ["draft", "issued", "cancelled", "written_off"] }).notNull().default("draft"),
   dueDate: date("due_date").notNull(),
   totalPaise: bigint("total_paise", { mode: "bigint" }).notNull(),
   balancePaise: bigint("balance_paise", { mode: "bigint" }).notNull(),
+  taxPaise: bigint("tax_paise", { mode: "bigint" }).notNull().default(sql`0`),
+  discountPaise: bigint("discount_paise", { mode: "bigint" }).notNull().default(sql`0`),
+  gstMode: text("gst_mode", { enum: ["none", "intra", "union", "inter"] }).notNull().default("none"),
+  notes: varchar({ length: 2000 }),
+  paymentTermsDays: integer("payment_terms_days"),
+  sellerGstin: varchar("seller_gstin", { length: 15 }),
+  sellerAddress: varchar("seller_address", { length: 650 }),
+  placeOfSupply: varchar("place_of_supply", { length: 120 }),
+  parties: jsonb().$type<InvoiceParties>(),
+  sourceHash: varchar("source_hash", { length: 64 }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closureReason: varchar("closure_reason", { length: 500 }),
+  writeOffPaise: bigint("write_off_paise", { mode: "bigint" }).notNull().default(sql`0`),
   issuedAt: timestamp("issued_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -65,9 +149,15 @@ export const invoices = payflow.table("invoices", {
   foreignKey({ name: "invoice_customer_tenant_fk", columns: [table.organizationId, table.customerId],
     foreignColumns: [customers.organizationId, customers.id] }),
   unique("invoice_organization_number_unique").on(table.organizationId, table.number),
+  unique("invoice_org_source_unique").on(table.organizationId, table.sourceHash),
+  index("invoice_org_customer_idx").on(table.organizationId, table.customerId),
   check("invoice_balance_check", sql`${table.totalPaise} > 0 AND ${table.balancePaise} BETWEEN 0 AND ${table.totalPaise}`),
-  check("invoice_status_check", sql`(${table.status} = 'draft' AND ${table.issuedAt} IS NULL) OR
-    (${table.status} = 'issued' AND ${table.issuedAt} IS NOT NULL)`),
+  check("invoice_status_check", sql`(${table.status} = 'draft' and ${table.issuedAt} is null and ${table.closedAt} is null) or
+    (${table.status} = 'issued' and ${table.issuedAt} is not null and ${table.closedAt} is null) or
+    (${table.status} = 'cancelled' and ${table.closedAt} is not null and ${table.balancePaise} = 0) or
+    (${table.status} = 'written_off' and ${table.issuedAt} is not null and ${table.closedAt} is not null and ${table.balancePaise} = 0)`),
+  check("invoice_tax_check", sql`${table.taxPaise} between 0 and ${table.totalPaise}
+    and ${table.discountPaise} >= 0 and ${table.gstMode} in ('none','intra','union','inter')`),
 ]);
 
 export const invoiceItems = payflow.table("invoice_items", {
@@ -77,13 +167,79 @@ export const invoiceItems = payflow.table("invoice_items", {
   description: varchar({ length: 240 }).notNull(),
   quantity: integer().notNull(),
   unitPricePaise: bigint("unit_price_paise", { mode: "bigint" }).notNull(),
+  kind: text({ enum: ["product", "service"] }).notNull().default("product"),
+  taxCode: varchar("tax_code", { length: 8 }),
+  discountPaise: bigint("discount_paise", { mode: "bigint" }).notNull().default(sql`0`),
+  gstRateBps: integer("gst_rate_bps").notNull().default(0),
+  taxPaise: bigint("tax_paise", { mode: "bigint" }).notNull().default(sql`0`),
   totalPaise: bigint("total_paise", { mode: "bigint" }).notNull(),
 }, (table) => [
   primaryKey({ columns: [table.organizationId, table.invoiceId, table.position] }),
   foreignKey({ name: "invoice_item_tenant_fk", columns: [table.organizationId, table.invoiceId],
     foreignColumns: [invoices.organizationId, invoices.id] }),
-  check("invoice_item_amount_check", sql`${table.quantity} BETWEEN 1 AND 100000
-    AND ${table.unitPricePaise} > 0 AND ${table.totalPaise} = ${table.quantity} * ${table.unitPricePaise}`),
+  check("invoice_item_amount_check", sql`${table.quantity} between 1 and 100000
+    and ${table.unitPricePaise} > 0 and ${table.discountPaise} >= 0
+    and ${table.discountPaise} < ${table.quantity} * ${table.unitPricePaise}
+    and ${table.gstRateBps} between 0 and 4000 and ${table.kind} in ('product','service')
+    and ${table.taxPaise} = round((${table.quantity} * ${table.unitPricePaise} - ${table.discountPaise})::numeric * ${table.gstRateBps} / 10000)
+    and ${table.totalPaise} = ${table.quantity} * ${table.unitPricePaise} - ${table.discountPaise} + ${table.taxPaise}`),
+]);
+
+const binary = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+export const invoiceDocuments = payflow.table("invoice_documents", {
+  organizationId: uuid("organization_id").notNull(),
+  invoiceId: uuid("invoice_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  name: varchar({ length: 160 }).notNull(),
+  mediaType: varchar("media_type", { length: 40 }).notNull(),
+  sourceHash: varchar("source_hash", { length: 64 }).notNull(),
+  size: integer().notNull(),
+  content: binary().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.invoiceId, table.id] }),
+  unique("invoice_doc_hash_unique").on(table.organizationId, table.invoiceId, table.sourceHash),
+  foreignKey({ name: "invoice_document_invoice_fk", columns: [table.organizationId, table.invoiceId],
+    foreignColumns: [invoices.organizationId, invoices.id] }).onDelete("cascade"),
+]);
+
+export const invoiceCredits = payflow.table("invoice_credits", {
+  organizationId: uuid("organization_id").notNull(),
+  invoiceId: uuid("invoice_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  number: varchar({ length: 48 }).notNull(),
+  amountPaise: bigint("amount_paise", { mode: "bigint" }).notNull(),
+  taxPaise: bigint("tax_paise", { mode: "bigint" }).notNull(),
+  reason: varchar({ length: 500 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.invoiceId, table.id] }),
+  unique("invoice_credit_key_unique").on(table.organizationId, table.idempotencyKey),
+  unique("invoice_credit_number_unique").on(table.organizationId, table.number),
+  check("invoice_credit_amount_check", sql`${table.amountPaise} > 0 and ${table.taxPaise} between 0 and ${table.amountPaise}`),
+  foreignKey({ name: "invoice_credit_invoice_fk", columns: [table.organizationId, table.invoiceId],
+    foreignColumns: [invoices.organizationId, invoices.id] }).onDelete("cascade"),
+]);
+
+export const recurringInvoices = payflow.table("recurring_invoices", {
+  organizationId: uuid("organization_id").notNull(),
+  invoiceId: uuid("invoice_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  frequencyMonths: integer("frequency_months").notNull(),
+  anchorDay: integer("anchor_day").notNull(),
+  nextRunOn: date("next_run_on").notNull(),
+  active: boolean().notNull().default(true),
+  lastDraftId: uuid("last_draft_id"),
+  lastRunOn: date("last_run_on"),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.invoiceId] }),
+  check("invoice_recurrence_frequency_check", sql`${table.frequencyMonths} in (1,3,12) and ${table.anchorDay} between 1 and 31`),
+  check("invoice_recurrence_run_order_check", sql`${table.lastRunOn} is null or ${table.nextRunOn} > ${table.lastRunOn}`),
+  index("invoice_recurring_due_idx").on(table.nextRunOn).where(sql`${table.active}`),
+  foreignKey({ name: "invoice_recurring_invoice_fk", columns: [table.organizationId, table.invoiceId],
+    foreignColumns: [invoices.organizationId, invoices.id] }).onDelete("cascade"),
 ]);
 
 export const payments = payflow.table("payments", {

@@ -31,6 +31,7 @@ PayFlow AI is an industry-grade, multi-tenant B2B SaaS application for the Geeks
 
 ## Architecture and engineering rules
 
+- Inspect the existing code, scoped instructions, and technical documentation before implementing a module. Extend the current application and technology stack. Reuse existing components, utilities, services, and schemas where they fit, and keep module responsibilities clear.
 - Build the NestJS backend as a modular monolith with modules for organizations, customers, invoices, payments, disputes, analytics, collections, and audit. Keep the Python AI service separately deployable. NestJS owns authorization and financial state.
 - Resolve tenant context from authenticated organization membership on every request. Enforce tenant and role permissions in services, queries, and workers. Scope tenant-owned relationships and uniqueness constraints by organization. Cover cross-tenant access with integration tests.
 - Store INR amounts as integer paise. Define rounding explicitly wherever a calculation produces fractional paise. Apply partial payments and update balances transactionally. Test concurrent payment attempts, duplicate submissions, and overpayment handling.
@@ -39,6 +40,7 @@ PayFlow AI is an industry-grade, multi-tenant B2B SaaS application for the Geeks
 - Allow the collection agent to read authorized context and generate drafts through scoped MCP tools. Require recorded approval from an authorized human before AI-originated external communications or financial record changes. Bind approval to the tenant and exact action payload, and verify it at execution. Reapproval is required when the payload changes.
 - Audit AI runs, tool calls, approvals, job outcomes, and financial changes with tenant and actor identifiers. Redact secrets and minimize sensitive data in logs.
 - Keep scoring and forecasting deterministic. Version the rules and expose score reasons, forecast assumptions, and calculation dates.
+- Connect production financial views to authorized backend data. Use realistic synthetic records for demonstrations and tests. Preserve the purple PayFlow identity and existing UI patterns. Provide accessible, responsive layouts, loading skeletons, empty and error states, and form validation. Add search, filtering, sorting, and pagination where the workflow needs them.
 
 ## Initial schema and API design
 
@@ -56,3 +58,9 @@ PayFlow AI is an industry-grade, multi-tenant B2B SaaS application for the Geeks
 6. **Release verification.** Run Jest, Vitest, and Playwright suites, including an end-to-end flow from invoice creation through partial payment and reminder approval. Document setup, seed, and test commands.
 
 Implement one milestone at a time. Write meaningful unit and integration tests for each change. Run the relevant tests and report any failures before proceeding. Resolve blockers or record their impact. Describe unfinished or unverified features accurately.
+
+## Module completion
+
+- Deliver the requested workflow through its normal UI, API, and persistence paths. Cover critical behavior with unit, integration, and end-to-end tests. Include authorization, tenant isolation, and transactional failure or retry cases where applicable.
+- Run the repository's configured lint, type-check, test, and production build commands after implementation. Record failures, unavailable checks, and skipped tests. Update the README and technical docs when setup, contracts, or user workflows change.
+- Update the [module checklist](docs/architecture/workspace-expansion.md#module-checklist) after each milestone. Record what works, what remains, and what was verified. Use [the release checklist](docs/todos.md) for staging and release verification.

@@ -70,7 +70,10 @@ for (const tenant of tenants) {
   const billingEmail = `accounts@${tenant.slug}.example.test`;
   const customers = await all(`${path}/customers`);
   const customer = customers.find(({ email }) => email === billingEmail) ??
-    await (await request(`${path}/customers`, { method: "POST", body: { name: tenant.buyer, email: billingEmail } })).json();
+    await (await request(`${path}/customers`, { method: "POST", body: {
+      name: tenant.buyer, email: billingEmail, companyName: `${tenant.buyer} Pvt Ltd`,
+      contactPerson: "Accounts Payable Team", paymentTermsDays: 30, creditLimitPaise: "15000000",
+    } })).json();
   const invoices = await all(`${path}/invoices`);
   for (const example of [
     { number: "DEMO-OPEN", days: 14, quantity: 40, price: "42500" },

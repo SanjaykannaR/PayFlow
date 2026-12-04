@@ -1,24 +1,140 @@
 "use client";
 
-import { FileText, LayoutDashboard, UsersRound } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Brand } from "../brand";
+import { workspaceGroups, workspaceHref, workspaceModules, type WorkspaceModule } from "./workspace-modules";
 import styles from "./shell.module.css";
 
-const links = [
-  { href: "/workspace", label: "Overview", icon: LayoutDashboard },
-  { href: "/workspace/customers", label: "Customers", icon: UsersRound },
-  { href: "/workspace/invoices", label: "Invoices", icon: FileText },
-];
+type Counts = { actionCenter: number | null; approvals: number | null } | null;
 
-export function WorkspaceNav() {
+function WorkspaceLink({ module, pathname, counts, onNavigate }: {
+  module: WorkspaceModule;
+  pathname: string;
+  counts: Counts;
+  onNavigate?: () => void;
+}) {
+  const { slug, label, icon: Icon, badge } = module;
+  const href = workspaceHref(slug);
+  const active = href === pathname || pathname.startsWith(slug ? `${href}/` : "/workspace/overview/");
+  const count = badge ? counts?.[badge] : null;
+  const badgeLabel = badge === "approvals"
+    ? `pending approval${count === 1 ? "" : "s"}`
+    : `item${count === 1 ? "" : "s"} to review`;
+
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined} onNavigate={onNavigate}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.currentTarget.dataset.hideTooltip = "true";
+      }}
+      onBlur={(event) => delete event.currentTarget.dataset.hideTooltip}
+      onMouseLeave={(event) => delete event.currentTarget.dataset.hideTooltip}>
+      <Icon aria-hidden="true" size={18} />
+      <span className={styles.navLabel}>{label}</span>
+      {!!count && <>
+        <span className={styles.navBadge} aria-hidden="true">{count > 99 ? "99+" : count}</span>
+        <span className="sr-only">{`${count} ${badgeLabel}`}</span>
+      </>}
+      <span className={styles.navTooltip} aria-hidden="true">{label}</span>
+    </Link>
+  );
+}
+
+function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () => void }) {
   const pathname = usePathname();
-  return <nav className={styles.navigation} aria-label="Workspace">
-    {links.map(({ href, label, icon: Icon }) => (
-      <Link key={href} href={href} aria-current={href === pathname ? "page" : undefined}>
-        <Icon aria-hidden="true" size={17} />
-        {label}
-      </Link>
-    ))}
-  </nav>;
+  return (
+    <nav className={styles.navigation} aria-label="Workspace">
+      <div className={styles.navGroups}>
+        {workspaceGroups.map((group) => (
+          <div className={styles.navGroup} key={group.label}>
+            <h2 className={styles.navHeading}>{group.label}</h2>
+            <ul className={styles.navList}>
+              {group.modules.filter((module) => module.placement !== "footer").map((module) => (
+                <li key={module.slug}>
+                  <WorkspaceLink module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className={styles.navFooter}>
+        {workspaceModules.filter((module) => module.placement === "footer").map((module) => (
+          <WorkspaceLink key={module.slug} module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+export function WorkspaceShell({ counts, controls, children }: {
+  counts: Counts;
+  controls: ReactNode;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    drawer.current?.close();
+  }, [pathname]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 961px)");
+    function closeOnDesktop() {
+      if (desktop.matches) drawer.current?.close();
+    }
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  return (
+    <div className={styles.shell} data-collapsed={collapsed}>
+      <a className={styles.skip} href="#workspace-content">Skip to Workspace Content</a>
+      <aside className={styles.rail} aria-label="Workspace sidebar">
+        <div className={styles.railHeader}>
+          <Link href="/workspace" className={styles.brand} aria-label="PayFlow AI overview"><Brand /></Link>
+          <button type="button" className={styles.iconButton} onClick={() => setCollapsed(!collapsed)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="workspace-sidebar-links">
+            {collapsed ? <PanelLeftOpen aria-hidden="true" size={18} /> : <PanelLeftClose aria-hidden="true" size={18} />}
+          </button>
+        </div>
+        <div id="workspace-sidebar-links" className={styles.railLinks}><WorkspaceNav counts={counts} /></div>
+      </aside>
+      <dialog ref={drawer} id="workspace-navigation-drawer" className={styles.drawer} aria-label="Workspace navigation"
+        onClose={() => setDrawerOpen(false)} onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}>
+        <div className={styles.drawerPanel}>
+          <div className={styles.railHeader}>
+            <Link href="/workspace" className={styles.brand} aria-label="PayFlow AI overview"
+              onNavigate={() => drawer.current?.close()}><Brand /></Link>
+            <button type="button" autoFocus className={styles.iconButton} aria-label="Close navigation"
+              onClick={() => drawer.current?.close()}><X aria-hidden="true" size={20} /></button>
+          </div>
+          <div className={styles.railLinks}><WorkspaceNav counts={counts} onNavigate={() => drawer.current?.close()} /></div>
+        </div>
+      </dialog>
+      <div className={styles.content}>
+        <header className={styles.topbar}>
+          <div className={styles.mobileBar}>
+            <button type="button" className={styles.iconButton} aria-label="Open navigation"
+              aria-expanded={drawerOpen} aria-haspopup="dialog" aria-controls="workspace-navigation-drawer"
+              onClick={() => {
+                drawer.current?.showModal();
+                drawer.current?.querySelector("button")?.focus();
+                setDrawerOpen(true);
+              }}><Menu size={21} aria-hidden="true" /></button>
+            <Link href="/workspace" className={styles.brand} aria-label="PayFlow AI overview"><Brand /></Link>
+          </div>
+          {controls}
+        </header>
+        <main id="workspace-content" tabIndex={-1} className={styles.main}>{children}</main>
+      </div>
+    </div>
+  );
 }

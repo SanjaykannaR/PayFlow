@@ -152,14 +152,16 @@ export class CollectionsService {
     const { organizationId, invoiceId, actorId } = run;
     const input = object(args, tool === "save_reminder_draft" ? ["subject", "body"] : []);
     const invoice = await findInvoice(tx, organizationId, invoiceId, true);
-    const [customer] = await tx.select({ name: customers.name, email: customers.email }).from(customers)
+    const [customer] = await tx.select({ name: customers.name, email: customers.email,
+      archivedAt: customers.archivedAt, preference: customers.collectionPreference }).from(customers)
       .where(and(eq(customers.organizationId, organizationId), eq(customers.id, invoice.customerId))).for("share");
     const [activeDispute] = await tx.select({ id: disputes.id }).from(disputes).where(and(
       eq(disputes.organizationId, organizationId), eq(disputes.invoiceId, invoiceId),
       sql`${disputes.status} in ('open', 'in_review')`,
     )).limit(1);
     const eligibility = invoice.status !== "issued" ? "unissued" : invoice.balancePaise === 0n ? "paid" :
-      activeDispute ? "disputed" : customer.email ? "eligible" : "missing_recipient";
+      activeDispute ? "disputed" : customer.archivedAt || customer.preference === "paused" ? "collections_paused" :
+      customer.email ? "eligible" : "missing_recipient";
 
     if (tool === "get_receivables_context") {
       await recordEvent(tx, { organizationId, actorId, action: "collections.context_read", resourceId: run.id,

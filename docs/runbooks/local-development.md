@@ -21,6 +21,8 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
 Identity email uses `SMTP_URL` and `IDENTITY_EMAIL_FROM`. The example values point to Mailpit. Open http://127.0.0.1:8025 to read verification and organization invitation emails. Configure a real SMTP relay and sender for deployed environments.
 
+For optional Overview financial insights, set the same unique `OVERVIEW_INSIGHTS_SECRET` of at least 32 characters for the backend and AI service. Use the configured `COLLECTIONS_AI_URL` and `GROQ_API_KEY`. Restart the two services after setting the secret. Owners and admins can request insights from the Overview. Other dashboard data remains available while the AI service is unavailable.
+
 Reminder delivery uses the same SMTP relay and `REMINDER_EMAIL_FROM`, falling back to `IDENTITY_EMAIL_FROM`. Set `REDIS_URL` to start the BullMQ worker. PostgreSQL retains queued intents during Redis outages. For an uncertain delivery, use the invoice page to look up the Message-ID, check the SMTP provider logs, and record the confirmed outcome with its reference.
 
 Run each application in a separate terminal. Keep `BETTER_AUTH_URL` aligned with the public auth origin.
@@ -34,6 +36,14 @@ Run each application in a separate terminal. Keep `BETTER_AUTH_URL` aligned with
 Open http://localhost:3000/workspace to sign in or create a PayFlow account. The frontend proxies auth requests to the backend. For a custom backend address, export `BETTER_AUTH_URL` in the frontend process environment before starting development or building for production, and set the same value at runtime. For a custom frontend address, set `FRONTEND_ORIGIN` in the backend environment to the browser's exact origin.
 
 The API serves OpenAPI JSON at http://localhost:3001/api/v1/docs-json. Use `docker compose ps` to check PostgreSQL and Redis health. Run `docker compose down` to stop the dependencies while preserving local data.
+
+## Invoice intake and recurring drafts
+
+Manual entry, CSV import, attachments, and generated PDFs work with the frontend, NestJS, and PostgreSQL. The invoice directory includes a CSV template. Use one record per line item and repeat the `invoiceKey` across lines in the same invoice. Use integer paise for prices and discounts, and basis points for GST rates. For example, 18% is 1800 basis points.
+
+For AI-assisted intake, set the same `INVOICE_EXTRACTION_SECRET` of at least 32 characters in NestJS and FastAPI. Use a different value from `BETTER_AUTH_SECRET`. Start the AI service at `COLLECTIONS_AI_URL` and configure `GROQ_API_KEY`, `GROQ_MODEL` for searchable PDFs, and `INVOICE_VISION_MODEL` for images and scanned PDFs. Owners and admins explicitly confirm that the configured provider may process the invoice, review and edit the proposed fields, and confirm again to create a draft. Extraction accepts PDFs of up to three pages, PNGs, and JPEGs, with a 2 MB file limit. The same byte limit applies to invoice attachments. [Groq vision documentation](https://console.groq.com/docs/vision)
+
+The NestJS recurring invoice poller checks schedules every 30 seconds against the UTC calendar date. Monthly, quarterly, and annual schedules preserve the selected day where the calendar permits. Each completed occurrence creates one draft and advances the schedule in a single transaction. Changes to a schedule must use a date after the last completed occurrence. A revoked write role, archived customer, or closed source invoice pauses the schedule. Opening the source invoice shows the most recent generated draft.
 
 ## Windows PostgreSQL with Docker Desktop Redis
 
@@ -52,7 +62,7 @@ Start the backend against a disposable local database with the migrations applie
 
 Start the frontend and set `TEST_FRONTEND_URL` to its origin before running the suite to include the authenticated workspace test. This test covers the guest redirect, registration through the frontend, organization creation and selection, and session invalidation after sign-out.
 
-Run `pnpm --filter @payflow/backend test:customers` with the built backend running against the same disposable database and Mailpit. The customer suite checks validation, role and tenant boundaries, and cursor pagination.
+Run `pnpm --filter @payflow/backend test:customers` with the built backend running against the same disposable database and Mailpit. The customer suite checks validation, tenant and role boundaries, duplicate conflicts, transactional CSV import, profile metrics, promises, and archival. Set `PAYFLOW_TEST_CUSTOMER_BROWSER=1` and `TEST_FRONTEND_URL` to also test CSV import and download, profile edits, responsive tabs, and invoice due-date suggestions with Playwright Chromium.
 
 ## Release test commands
 
@@ -67,7 +77,7 @@ pnpm --filter @payflow/backend test:collections
 PYTHONPATH=services/ai/src uv run --locked --project services/ai python -m unittest discover -s services/ai/tests
 ```
 
-On PowerShell, set `$env:PYTHONPATH = 'services/ai/src'` before running the `uv` command. The Playwright browser check runs as part of the release demo below.
+On PowerShell, set `$env:PYTHONPATH = 'services/ai/src'` before running the `uv` command. Set `PAYFLOW_TEST_INVOICE_BROWSER=1` and `TEST_FRONTEND_URL` to verify the invoice register, filters, detail, and mobile layout through Playwright. The invoice extraction tests use mocked provider responses.
 
 ## Release demo with live Groq
 

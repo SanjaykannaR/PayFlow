@@ -8,6 +8,7 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, Field, field_validator
+from .provider import DraftingUnavailable, groq_llm
 
 
 class ReceivablesContext(BaseModel):
@@ -15,7 +16,7 @@ class ReceivablesContext(BaseModel):
     customerName: str
     dueDate: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     balancePaise: str = Field(pattern=r"^[0-9]{1,15}$")
-    eligibility: Literal["eligible", "unissued", "paid", "disputed", "missing_recipient"]
+    eligibility: Literal["eligible", "unissued", "paid", "disputed", "missing_recipient", "collections_paused"]
 
 
 class Reminder(BaseModel):
@@ -39,22 +40,9 @@ class IneligibleInvoice(Exception):
     pass
 
 
-class DraftingUnavailable(Exception):
-    pass
-
-
 async def generate_reminder(context: ReceivablesContext) -> Reminder:
-    key = os.environ.get("GROQ_API_KEY")
-    if not key:
-        raise DraftingUnavailable
-
-    # CrewAI is lazy-loaded so the service's health route has no provider dependency.
-    from crewai import Agent, Crew, LLM, Task
-
-    model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
-    llm = LLM(model=f"openai/{model}", custom_openai=True,
-              base_url="https://api.groq.com/openai/v1", api_key=key,
-              timeout=25, max_retries=0)
+    llm = groq_llm()
+    from crewai import Agent, Crew, Task
     writer = Agent(role="Receivables reminder writer", goal="Write a courteous payment reminder",
                    backstory="You write concise business email drafts for human review.",
                    llm=llm, allow_delegation=False, max_iter=2, verbose=False)

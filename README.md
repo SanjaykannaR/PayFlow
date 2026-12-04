@@ -4,14 +4,14 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status:** Identity, organization permissions, receivables, and the financial intelligence dashboard are implemented. The AI collections workflow and release verification are upcoming.
+**Project status** Identity, Customer 360, enterprise invoicing, the receivables dashboard, and human-approved AI collections are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
 
 ## What PayFlow AI is designed to do
 
 | Capability | What finance teams can do |
 | --- | --- |
 | Organizations and roles | Manage separate organizations, invite teammates, and control access by role. |
-| Customers and invoices | Manage billing contacts, issue INR invoices, and track due dates and outstanding balances. |
+| Customers and invoices | Manage billing contacts, issue INR invoices with GST and discounts, generate PDFs, import drafts from CSV, review AI extraction from PDFs and images, configure recurring drafts, and track credits and outstanding balances. |
 | Payments and disputes | Record manual payments, allocate partial payments, and track invoice disputes through resolution. |
 | Receivables dashboard | See overdue balances, aging buckets, and invoices that need follow-up. |
 | Payment risk | See a rule-based score and the payment history or overdue balances that contributed to it. |
@@ -70,6 +70,8 @@ The directory scaffold reserves these locations for implementation. GitHub displ
 
 See the [local development runbook](docs/runbooks/local-development.md) for Docker dependencies, migrations, build commands, and service URLs.
 
+See the [invoice API contract](docs/architecture/receivables.md#enterprise-invoice-contract) for lifecycle transitions, paise calculations, invoice import, and adjustments.
+
 ## Roadmap
 
 1. **Foundations** — workspace setup, initial schema and API contracts, Docker, and CI.
@@ -80,3 +82,6 @@ See the [local development runbook](docs/runbooks/local-development.md) for Dock
 6. **Release verification** — staging, setup documentation, automated checks, and contest demo.
 
 Track progress in the [implementation checklist](docs/todos.md). See [AGENTS.md](AGENTS.md) for the engineering requirements and milestone workflow.
+The [workspace module checklist](docs/architecture/workspace-expansion.md#module-checklist) records what works today and what remains for each module.
+The [Overview dashboard contract](docs/architecture/financial-intelligence.md#overview-dashboard-contract) defines KPI calculations, drill-downs, CSV export, and financial insights.
+The [Customer 360 contract](docs/architecture/customers.md#customer-360) covers customer lifecycle, CSV exchange, contacts, promises, and profile metrics.

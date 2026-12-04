@@ -31,6 +31,7 @@ export class TenantAccess {
     organizationId: string,
     access: "read" | "write" | "owner_read",
     operation: (transaction: Transaction, actorId: string) => Promise<T>,
+    config?: { isolationLevel: "repeatable read" },
   ): Promise<T> {
     const session = await this.identity.auth.api.getSession({ headers: fromNodeHeaders(headers) });
     if (!session) throw new UnauthorizedException();
@@ -41,6 +42,6 @@ export class TenantAccess {
     return this.db.transaction(async (transaction) => {
       await requireMembership(transaction, organizationId, session.user.id, access === "owner_read" ? "write" : access);
       return operation(transaction, session.user.id);
-    });
+    }, config);
   }
 }

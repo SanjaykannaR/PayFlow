@@ -1,0 +1,2 @@
+ALTER TABLE "payflow"."recurring_invoices" ADD COLUMN "last_run_on" date;--> statement-breakpoint
+ALTER TABLE "payflow"."recurring_invoices" ADD CONSTRAINT "invoice_recurrence_run_order_check" CHECK ("payflow"."recurring_invoices"."last_run_on" is null or "payflow"."recurring_invoices"."next_run_on" > "payflow"."recurring_invoices"."last_run_on");

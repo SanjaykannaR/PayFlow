@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { Pool } from "pg";
 import { parseCustomerInput } from "../dist/modules/customers/customer-input.js";
+import { csvLine, parseCustomerCsv } from "../dist/modules/customers/customer-csv.js";
+import { summarizeCustomerFinances } from "../dist/modules/customers/customer-profile.js";
 
 const origin = new URL(process.env.BETTER_AUTH_URL ?? "http://127.0.0.1:3001").origin;
 
@@ -27,6 +29,28 @@ test("customer input normalizes fields and rejects invalid or unexpected values"
     assert.throws(() => parseCustomerInput(body, "update"), { status: 400 });
   }
   assert.throws(() => parseCustomerInput({ email: null }, "create"), { status: 400 });
+});
+
+test("Customer 360 validates GSTIN, exact credit limits, and quoted spreadsheet inputs", () => {
+  const input = parseCustomerInput({ name: "Demo Co", gstin: " 29abcde1234f1z0 ",
+    creditLimitPaise: "999999999999999", paymentTermsDays: 0, collectionPreference: "paused" }, "create");
+  assert.equal(input.gstin, "29ABCDE1234F1Z0");
+  assert.equal(input.creditLimitPaise, 999_999_999_999_999n);
+  for (const fields of [{ gstin: "00ABCDE1234F1Z0" }, { paymentTermsDays: 365.5 }, { creditLimitPaise: "10.25" },
+    { collectionPreference: "auto-send" }, { phone: "call-me" }]) {
+    assert.throws(() => parseCustomerInput({ name: "Demo Co", ...fields }, "create"), { status: 400 });
+  }
+  const record = parseCustomerCsv('\uFEFFname,phone,billingAddress,paymentTermsDays,risk\r\n' +
+    csvLine(["Demo, Co", "+91 55555 01010", 'Unit "A"\nIndustrial Park', 30, "high"]));
+  assert.deepEqual(record[0].data, { name: "Demo, Co", phone: "+91 55555 01010", billingAddress: 'Unit "A"\nIndustrial Park', paymentTermsDays: 30 });
+  assert.throws(() => parseCustomerCsv('name,gstin\nDemo Co,bad'), /CSV record 2/);
+  assert.throws(() => parseCustomerCsv('name\n"missing quote'), { status: 400 });
+  assert.equal(csvLine(["=SUM(1,2)"]), "\"'=SUM(1,2)\"");
+  const report = summarizeCustomerFinances({ invoiced:"1000",paid:"550",outstanding:"450",overdue:"200",
+    settled:3,onTime:2,daysLate:"2",brokenPromises:1,lastPaymentDate:"2026-06-01" }, 800n);
+  assert.equal(report.averageDelayHundredths, 67);
+  assert.equal(report.onTimeBps, 6667);
+  assert.equal(report.utilizationBps, "5625");
 });
 
 test("customer API scopes reads and writes to current tenant membership", async () => {
@@ -127,11 +151,140 @@ test("customer API scopes reads and writes to current tenant membership", async 
     const saved = await updated.json();
     assert.equal(saved.name, "Aster Tools India");
     assert.equal(saved.email, null);
+    async function call(path, status, options = {}) {
+      const response = await request(path, { cookie: owner.cookie, ...options });
+      assert.equal(response.status, status, await response.clone().text());
+      return response;
+    }
+    await call(detail, 200, { method: "PATCH", body: { gstin: "29ABCDE1234F1Z0", email: "team@example.test",
+      companyName: "Aster Tools India Pvt Ltd", paymentTermsDays: 30, creditLimitPaise: "50000" } });
+    await call(endpoint, 409, { method: "POST", body: { name: " aster   tools india ", email: "TEAM@example.test" } });
+    const concurrent = { method: "POST", cookie: owner.cookie, body: { name: "Concurrent Demo", gstin: "27ABCDE1234F1Z0" } };
+    const duplicates = await Promise.all([request(endpoint, concurrent), request(endpoint, concurrent)]);
+    assert.deepEqual(duplicates.map(({ status }) => status).sort(), [201, 409]);
+    await call(otherEndpoint, 201, { method: "POST", body: { name: "Different Tenant", gstin: "29ABCDE1234F1Z0" } });
+    await call(`${endpoint}/import`, 409, { method: "POST", body: { csv: "name,gstin\r\nRolled Back,\r\nDuplicate,29ABCDE1234F1Z0" } });
+    const rollBack = await (await call(`${endpoint}/directory?q=Rolled%20Back`, 200)).json();
+    assert.equal(rollBack.total, 0);
+    await call(`${endpoint}/import`, 201, { method: "POST", body: { csv: 'name,companyName\r\n"Demo, Packaging",Packaging Ltd' } });
+    const q = await (await call(`${endpoint}/directory?q=Aster&sort=outstanding&direction=desc`, 200)).json();
+    assert.equal(q.total, 1);
+    assert.equal(q.items[0].gstin, "29ABCDE1234F1Z0");
+    const overshotPage = await (await call(`${endpoint}/directory?q=Aster&page=2`, 200)).json();
+    assert.equal(overshotPage.total, 1);
+    assert.deepEqual(overshotPage.items, []);
+    const exportCsv = await call(`${endpoint}/directory.csv?q=Aster`, 200);
+    assert.match(exportCsv.headers.get("content-disposition"), /attachment/);
+    assert.match(await exportCsv.text(), /Aster Tools India Pvt Ltd/);
+
+    const contact = await (await call(`${detail}/contacts`, 201, { method: "POST",
+      body: { name: "Synthetic Finance Contact", email: "payable@example.test", role: "Accounts Payable" } })).json();
+    await call(`${otherDetail}/contacts/${contact.id}`, 404, { method: "PATCH", body: { name: "Tenant mismatch" } });
+    await call(`${detail}/contacts/${contact.id}`, 200, { method: "PATCH", body: { name: "Finance Desk" } });
+    await call(`${detail}/notes`, 201, { method: "POST", body: { body: "Synthetic private note text" } });
+
+    const date = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const invoicePath = `/api/v1/orgs/${first}/invoices`;
+    const invoiceBody = (number, offset) => ({ number, customerId: customer.id, dueDate: date(offset),
+      items: [{ description: "Synthetic machined parts", quantity: 1, unitPricePaise: "10001" }] });
+    const invoiceIds = [];
+    for (const [number, offset] of [["ASTER-1", -3], ["ASTER-2", -2]]) {
+      const invoice = await (await call(invoicePath, 201, { method: "POST", body: invoiceBody(number, offset) })).json();
+      invoiceIds.push(invoice.id);
+      await call(`${invoicePath}/${invoice.id}/issue`, 200, { method: "POST" });
+    }
+    const payment = await fetch(new URL(`/api/v1/orgs/${first}/payments/record`, origin), { method: "POST",
+      headers: { Cookie: owner.cookie, Origin: origin, "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
+      body: JSON.stringify({ receivedOn: date(-1), amountPaise: "13001", allocations:
+        [{ invoiceId: invoiceIds[0], amountPaise: "10001" }, { invoiceId: invoiceIds[1], amountPaise: "3000" }] }),
+    });
+    assert.equal(payment.status, 201, await payment.clone().text());
+    await call(`/api/v1/orgs/${first}/disputes`, 201, { method: "POST",
+      body: { invoiceId: invoiceIds[1], reason: "Synthetic delivery mismatch" } });
+    const promise = await (await call(`${detail}/promises`, 201, { method: "POST",
+      body: { dueDate: date(-1), amountPaise: "5000" } })).json();
+    const payments = await (await call(`${detail}/profile?tab=payments`, 200)).json();
+    assert.deepEqual(payments.items.map(({ amountPaise, invoiceCount }) => [amountPaise, invoiceCount]), [["13001", 2]]);
+    const profile = await (await call(`${detail}/profile`, 200)).json();
+    assert.equal(profile.contacts[0].name, "Finance Desk");
+    assert.equal(profile.notes[0].body, "Synthetic private note text");
+    assert.deepEqual(profile.summary, { invoicedPaise: "20002", collectedPaise: "13001", outstandingPaise: "7001", overduePaise: "7001",
+      lastPaymentDate: date(-1), settledInvoices: 1, averageDelayHundredths: 200, onTimeBps: 0, utilizationBps: "1400", brokenPromises: 1 });
+    const behavior = await (await call(`${detail}/profile?tab=payment-behavior`, 200)).json();
+    assert.equal(behavior.trends.length, 12);
+    assert.equal(behavior.trends.reduce((sum, row) => sum + Number(row.collectedPaise), 0), 13001);
+    const risk = await (await call(`${detail}/profile?tab=risk-analysis`, 200)).json();
+    assert.deepEqual(risk.items.map(({ level, score }) => [level, score]), [["High", 65]]);
+    assert.equal((await (await call(`${detail}/profile?tab=payment-promises`, 200)).json()).items[0].status, "broken");
+    await call(`${detail}/promises/${promise.id}`, 200, { method: "PATCH", body: { status: "kept" } });
+    await call(`${detail}/promises/${promise.id}`, 409, { method: "PATCH", body: { status: "cancelled" } });
+    const timeline = await (await call(`${detail}/profile?tab=activity-timeline`, 200)).json();
+    for (const action of ["customer.note_added", "invoice.issued", "payment.recorded", "dispute.opened"]) {
+      assert.ok(timeline.items.some((entry) => entry.action === action));
+    }
+    await call(`${otherDetail}/profile`, 404);
+    await pool.query('UPDATE payflow.member SET role=$1 WHERE "organizationId"=$2 AND "userId"=$3', ["member", first, staff.id]);
+    await call(`${detail}/profile?tab=communications`, 403, { cookie: staff.cookie });
+    const memberProfile = await (await call(`${detail}/profile`, 200, { cookie: staff.cookie })).json();
+    assert.deepEqual(memberProfile.notes, []);
+    await call(detail, 404, { method: "DELETE" });
+    await call(`${detail}/lifecycle`, 200, { method: "POST", body: { status: "archived" } });
+    await call(invoicePath, 409, { method: "POST", body: invoiceBody("ARCHIVED-CANNOT-INVOICE", 3) });
+    const archived = await (await call(`${endpoint}/directory?status=archived&risk=high`, 200)).json();
+    assert.equal(archived.items[0].outstandingPaise, "7001");
+    await call(`${detail}/lifecycle`, 200, { method: "POST", body: { status: "active" } });
+    const frontend = process.env.TEST_FRONTEND_URL;
+    if (frontend && process.env.PAYFLOW_TEST_CUSTOMER_BROWSER === "1") {
+      await call("/api/auth/organization/set-active", 200, { method: "POST", body: { organizationId: first } });
+      const { chromium } = await import("playwright");
+      const channel = process.env.PAYFLOW_TEST_BROWSER_CHANNEL;
+      const browser = await chromium.launch(channel ? { channel } : {});
+      try {
+        const context = await browser.newContext({ baseURL: frontend, viewport: { width: 1440, height: 900 } });
+        const i = owner.cookie.indexOf("=");
+        await context.addCookies([{ name: owner.cookie.slice(0, i), value: owner.cookie.slice(i + 1), url: frontend, httpOnly: true }]);
+        const page = await context.newPage();
+        await page.goto("/workspace/customers");
+        await page.getByRole("button", { name: "Import CSV" }).click();
+        await page.getByLabel("Customer CSV", { exact: true }).setInputFiles({
+          name: "synthetic-customers.csv", mimeType: "text/csv", buffer: Buffer.from("name,email\r\nBrowser Demo Customer,browser@example.test"),
+        });
+        await page.getByRole("button", { name: "Import customers" }).click();
+        await page.getByText("Imported 1 customer.", { exact: true }).waitFor();
+        await page.getByRole("searchbox", { name: "Search" }).fill("Aster");
+        await page.getByRole("button", { name: "Apply filters" }).click();
+        const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click()]);
+        assert.equal(download.suggestedFilename(), "payflow-customers.csv");
+        await page.getByRole("link", { name: "Aster Tools India", exact: true }).click();
+        await page.getByRole("heading", { name: "Aster Tools India", exact: true }).waitFor();
+        await page.getByText("Synthetic private note text", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Edit customer" }).click();
+        await page.getByLabel("Payment terms (days)").fill("45");
+        await page.getByRole("button", { name: "Save customer" }).click();
+        await page.getByRole("status").getByText("Customer updated.").waitFor();
+        await page.getByRole("button", { name: "Close form" }).click();
+        await page.getByRole("link", { name: "Payment Behavior", exact: true }).click();
+        await page.getByRole("heading", { name: "Historical payment trends" }).waitFor();
+        await page.getByRole("link", { name: "Documents", exact: true }).click();
+        await page.getByRole("heading", { name: "Documents unavailable" }).waitFor();
+        for (const width of [820, 390, 320]) {
+          await page.setViewportSize({ width, height: 780 });
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+        await page.goto("/workspace/invoices?new=1");
+        await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption(customer.id);
+        await page.waitForFunction((expected) => document.querySelector('input[name="dueDate"]')?.value === expected, date(45));
+      } finally {
+        await browser.close();
+      }
+    }
     await pool.query('DELETE FROM payflow.member WHERE "organizationId" = $1 AND "userId" = $2', [first, staff.id]);
     assert.equal((await request(detail, { cookie: staff.cookie })).status, 403);
   } finally {
     try {
-      await pool.query("DELETE FROM payflow.customers WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))", [slugs]);
+      for (const table of ["audit_events", "dispute_history", "disputes", "payment_allocations", "payments", "invoice_items", "invoices", "customers"]) {
+        await pool.query(`DELETE FROM payflow.${table} WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))`, [slugs]);
+      }
       await pool.query("DELETE FROM payflow.organizations WHERE slug = ANY($1)", [slugs]);
       await pool.query('DELETE FROM payflow."user" WHERE email = ANY($1)', [emails]);
     } finally {

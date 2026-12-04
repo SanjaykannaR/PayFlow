@@ -30,10 +30,14 @@ export class PaymentsService {
       const allocation = invoiceId ? exists(tx.select({ id: paymentAllocations.paymentId }).from(paymentAllocations)
         .where(and(eq(paymentAllocations.organizationId, orgId), eq(paymentAllocations.invoiceId, invoiceId),
           eq(paymentAllocations.paymentId, payments.id)))) : undefined;
-      const rows = await tx.select().from(payments)
+      const rows = await tx.select({ payment: payments,
+        allocatedPaise: invoiceId ? sql<string>`(select ${paymentAllocations.amountPaise}::text from ${paymentAllocations}
+          where ${paymentAllocations.organizationId}=${payments.organizationId} and ${paymentAllocations.paymentId}=${payments.id}
+            and ${paymentAllocations.invoiceId}=${invoiceId})` : sql<null>`null`,
+      }).from(payments)
         .where(and(eq(payments.organizationId, orgId), after ? gt(payments.id, after) : undefined, allocation))
         .orderBy(asc(payments.id)).limit(limit + 1);
-      return page(rows.map(serialize), limit);
+      return page(rows.map(({ payment, allocatedPaise }) => ({ ...serialize(payment), ...(allocatedPaise ? { allocatedPaise } : {}) })), limit);
     });
   }
 

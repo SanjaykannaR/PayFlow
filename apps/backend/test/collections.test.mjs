@@ -90,6 +90,13 @@ test("MCP capabilities scope drafts and recheck current permissions", async () =
     const failed = await unavailable.submit({ origin }, orgId, invoiceId, randomUUID());
     assert.equal((await unavailable.status({}, orgId, failed.runId)).status, "failed");
 
+    const paused = await service.startRun({ origin }, orgId, invoiceId);
+    await pool.query("UPDATE payflow.customers SET collection_preference='paused' WHERE organization_id=$1 AND id=$2", [orgId, customerId]);
+    const contextWhilePaused = await service.call(`Bearer ${paused.capability}`, "get_receivables_context", {});
+    assert.equal(contextWhilePaused.eligibility, "collections_paused");
+    await assert.rejects(service.call(`Bearer ${paused.capability}`, "save_reminder_draft", content), { status: 409 });
+    await pool.query("UPDATE payflow.customers SET collection_preference='email' WHERE organization_id=$1 AND id=$2", [orgId, customerId]);
+
     await pool.query("UPDATE payflow.invoices SET balance_paise=0 WHERE organization_id=$1 AND id=$2", [orgId, invoiceId]);
     const paid = await service.startRun({ origin }, orgId, invoiceId);
     await assert.rejects(service.call(`Bearer ${paid.capability}`, "save_reminder_draft", content), { status: 409 });

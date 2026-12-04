@@ -36,7 +36,8 @@ export function WorkspaceControls({ organizations, activeId, name, email, emailV
       } else if (path === "organization/invite-member") {
         setNotice("Invitation email sent.");
       } else {
-        window.location.replace(window.location.pathname);
+        window.location.replace(window.location.pathname === "/workspace"
+          ? `/workspace${window.location.search}` : window.location.pathname);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The request failed. Try again.");

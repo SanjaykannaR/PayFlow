@@ -10,10 +10,34 @@ export type OpenInvoice = {
 const agingLabels = ["Current", "1–30 days", "31–60 days", "61–90 days", "91+ days"] as const;
 const horizons = [7, 30, 60] as const;
 const dayMilliseconds = 86_400_000;
+export const invoiceRiskRules = { first: 25, second: 45, severe: 60, dispute: 40, high: 60, elevated: 25 } as const;
 
-export function summarizeReceivables(invoices: OpenInvoice[], asOf: string) {
+export function daysBetween(from: string, to: string) {
+  return (Date.parse(to) - Date.parse(from)) / dayMilliseconds;
+}
+
+export function assessInvoiceRisk(daysOverdue: number, disputed: boolean) {
+  const rule = invoiceRiskRules;
+  const overdueScore = daysOverdue <= 0 ? 0 : daysOverdue <= 30 ? rule.first : daysOverdue <= 60 ? rule.second : rule.severe;
+  const score = Math.min(100, overdueScore + (disputed ? rule.dispute : 0));
+  const reasons: string[] = [];
+  if (daysOverdue > 0) reasons.push(`${daysOverdue} days overdue (+${overdueScore})`);
+  if (disputed) reasons.push(`Active dispute (+${rule.dispute})`);
+  const level = score >= rule.high ? "High" : score >= rule.elevated ? "Elevated" : "Low";
+  return { score, level, reasons };
+}
+
+export function agingBucket(daysOverdue: number) {
+  return daysOverdue <= 0 ? 0 : daysOverdue <= 30 ? 1 : daysOverdue <= 60 ? 2 : daysOverdue <= 90 ? 3 : 4;
+}
+
+export function expectedReceiptIn(dueIn: number) {
+  return dueIn < 0 ? 7 : dueIn;
+}
+
+export function summarizeReceivables(invoices: OpenInvoice[], asOf: string, windows: readonly number[] = horizons) {
   const dueBuckets = agingLabels.map((label) => ({ label, balance: 0n, count: 0 }));
-  const forecast = horizons.map((days) => ({ days, inflow: 0n }));
+  const forecast = windows.map((days) => ({ days, inflow: 0n }));
   let outstanding = 0n;
   let overdue = 0n;
   let disputed = 0n;
@@ -25,9 +49,9 @@ export function summarizeReceivables(invoices: OpenInvoice[], asOf: string) {
 
   for (const invoice of invoices) {
     const { balancePaise } = invoice;
-    const dueIn = (Date.parse(invoice.dueDate) - Date.parse(asOf)) / dayMilliseconds;
+    const dueIn = daysBetween(asOf, invoice.dueDate);
     const daysOverdue = Math.max(0, -dueIn);
-    const bucket = dueBuckets[daysOverdue === 0 ? 0 : daysOverdue <= 30 ? 1 : daysOverdue <= 60 ? 2 : daysOverdue <= 90 ? 3 : 4];
+    const bucket = dueBuckets[agingBucket(daysOverdue)];
     bucket.balance += balancePaise;
     bucket.count++;
     outstanding += balancePaise;
@@ -43,19 +67,14 @@ export function summarizeReceivables(invoices: OpenInvoice[], asOf: string) {
       disputed += balancePaise;
       disputedCount++;
     } else {
-      const expectedIn = dueIn < 0 ? 7 : dueIn;
+      const expectedIn = expectedReceiptIn(dueIn);
       for (const window of forecast) {
         if (expectedIn <= window.days) window.inflow += balancePaise;
       }
     }
 
     if (daysOverdue || invoice.disputed) {
-      const overdueScore = daysOverdue === 0 ? 0 : daysOverdue <= 30 ? 25 : daysOverdue <= 60 ? 45 : 60;
-      const score = Math.min(100, overdueScore + (invoice.disputed ? 40 : 0));
-      const reasons = [];
-      if (daysOverdue) reasons.push(`${daysOverdue} days overdue (+${overdueScore})`);
-      if (invoice.disputed) reasons.push("Active dispute (+40)");
-      attention.push({ ...invoice, daysOverdue, score, level: score >= 60 ? "High" : score >= 25 ? "Elevated" : "Low", reasons });
+      attention.push({ ...invoice, daysOverdue, ...assessInvoiceRisk(daysOverdue, invoice.disputed) });
     }
   }
 
@@ -74,7 +93,7 @@ export function summarizeReceivables(invoices: OpenInvoice[], asOf: string) {
     })),
     riskVersion: "invoice-risk-v1",
     forecast: {
-      version: "receivables-forecast-v1",
+      version: windows.includes(90) ? "receivables-forecast-v2" : "receivables-forecast-v1",
       disputedPaise: String(disputed),
       windows: forecast.map(({ days, inflow }) => ({ days, amountPaise: String(inflow) })),
     },

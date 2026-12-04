@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import { ApiBody, ApiConflictResponse, ApiOkResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { deliveryStatuses } from "@payflow/db/schema";
 import { identifier, object, pagination, uuidPipe } from "../receivables/input.js";
 import { ApiTenantAccess, idSchema, listSchema, recordSchema } from "../receivables/openapi.js";
@@ -31,6 +31,13 @@ export class RemindersController {
     const { limit, after } = pagination(rawLimit, rawAfter);
     const invoiceId = rawInvoiceId === undefined ? undefined : identifier(rawInvoiceId, "invoiceId");
     return this.reminders.list(request.headers, orgId, limit, after, invoiceId);
+  }
+
+  @Get("pending-count")
+  @ApiOperation({ summary: "Count eligible drafts awaiting an owner or admin's approval" })
+  @ApiOkResponse({ schema: recordSchema({ count: { type: "integer", minimum: 0 } }) })
+  pendingCount(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string) {
+    return this.reminders.pendingCount(request.headers, orgId);
   }
 
   @Get(":draftId")

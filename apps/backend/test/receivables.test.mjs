@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { test } from "node:test";
 import { Pool } from "pg";
-import { invoiceInput } from "../dist/modules/invoices/invoice-input.js";
+import { invoiceInput, taxComponents } from "../dist/modules/invoices/invoice-input.js";
 import { paymentInput } from "../dist/modules/payments/payment-input.js";
 import { canTransition } from "../dist/modules/disputes/disputes.service.js";
 
@@ -66,6 +68,11 @@ test("invoice input uses exact paise and rejects invalid dates and fractional qu
   assert.throws(() => invoiceInput({ ...draft, dueDate: "2026-02-30" }), { status: 400 });
   assert.throws(() => invoiceInput({ ...draft, items: [{ ...line, quantity: 1.5 }] }), { status: 400 });
   assert.throws(() => invoiceInput({ ...draft, items: [{ ...line, unitPricePaise: "999999999999999" }] }), { status: 400 });
+  const gst = { ...draft, gstMode: "intra", items: [{ ...line, quantity: 1, unitPricePaise: "10", gstRateBps: 500 }] };
+  assert.equal(invoiceInput(gst).taxPaise, 1n);
+  assert.deepEqual(taxComponents(1n, "intra"), { igst: 0n, cgst: 0n, local: 1n });
+  assert.throws(() => invoiceInput({ ...gst, gstMode: "none" }), { status: 400 });
+  assert.throws(() => invoiceInput({ ...gst, items: [{ ...gst.items[0], discountPaise: "10" }] }), { status: 400 });
 });
 
 async function createInvoice(prefix, cookie, customerId, number, issued = true) {
@@ -77,6 +84,376 @@ async function createInvoice(prefix, cookie, customerId, number, issued = true) 
   return created.id;
 }
 
+async function launchChromium() {
+  const { chromium } = await import("playwright");
+  const channel = process.env.PAYFLOW_TEST_BROWSER_CHANNEL;
+  return chromium.launch(channel ? { channel } : {});
+}
+
+test("enterprise invoice adjustments reconcile cash, credits and closure across the tenant ledger", async () => {
+  await fixture(async ({ cookie, prefix, otherPrefix, firstCustomer, otherCustomer }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const endpoint = `${prefix}/invoices`;
+    const post = (path, body, status = 201, headers) => call(path, status, { method: "POST", body, cookie, headers });
+    const read = async (path) => (await call(path, 200, { cookie })).json();
+    const body = { customerId: firstCustomer.id, dueDate: today, gstMode: "inter", notes: "Synthetic invoice for verification",
+      items: [{ description: "Precision assembly", quantity: 2, unitPricePaise: "10001", discountPaise: "1", gstRateBps: 1800,
+        kind: "service", taxCode: "9983" }] };
+    const create = async (extra) => (await post(endpoint, { ...body, ...extra })).json();
+    const [invoice, second] = await Promise.all([create(), create()]);
+    assert.equal(new Set([invoice.number, second.number]).size, 2);
+    assert.match(invoice.number, /^PF-\d{6}$/);
+    assert.equal(invoice.totalPaise, "23601");
+    assert.deepEqual(invoice.taxComponents, { igst: "3600", cgst: "0", local: "0" });
+    await post(endpoint, { ...body, number: invoice.number.toLowerCase() }, 409);
+    await post(`${otherPrefix}/invoices`, { ...body, number: invoice.number, customerId: otherCustomer.id });
+    const csv = (rows) => ["invoiceKey,customerId,number,description,quantity,unitPricePaise,paymentTermsDays",
+      ...rows.map((row) => `${row},30`)].join("\n");
+    await post(`${endpoint}/import`, { csv: csv([`A,${firstCustomer.id},ATOMIC-A,Fixture,1,10`,
+      `B,${firstCustomer.id},${invoice.number},Fixture,1,10`]) }, 409);
+    assert.deepEqual((await read(`${endpoint}?q=ATOMIC-A`)).items, []);
+    const imported = await (await post(`${endpoint}/import`, { csv: csv([`A,${firstCustomer.id},CSV-A,Fixture,1,10`,
+      `A,${firstCustomer.id},CSV-A,"Fixture, second line",2,20`]) })).json();
+    assert.equal(imported.imported, 1);
+    assert.equal((await read(`${endpoint}/${imported.ids[0]}`)).totalPaise, "50");
+    const automaticCsv = { csv: csv([`Auto,${firstCustomer.id},,Automatically numbered,1,10`]) };
+    await post(`${endpoint}/import`, automaticCsv);
+    await post(`${endpoint}/import`, automaticCsv, 409);
+    const filter = `${endpoint}?q=Synthetic&status=draft&sort=balance&limit=1`;
+    const firstPage = await read(filter);
+    assert.ok(firstPage.nextCursor);
+    const next = await read(`${filter}&after=${firstPage.nextCursor}`);
+    assert.notEqual(next.items[0].id, firstPage.items[0].id);
+    assert.equal((await read(`${otherPrefix}/invoices?q=CSV-A`)).items.length, 0);
+    await call(`${endpoint}?sort=invalid`, 400, { cookie });
+    const detail = `${endpoint}/${invoice.id}`;
+    const secondDetail = `${endpoint}/${second.id}`;
+    await post(`${detail}/issue`, undefined, 200);
+    await post(`${secondDetail}/issue`, undefined, 200);
+    const receipt = await (await post(`${prefix}/payments/record`, { receivedOn: today, amountPaise: "5500",
+      allocations: [{ invoiceId: invoice.id, amountPaise: "5000" }, { invoiceId: second.id, amountPaise: "500" }] }, 201,
+    { "Idempotency-Key": randomUUID() })).json();
+    const history = await read(`${prefix}/payments?invoiceId=${invoice.id}`);
+    assert.deepEqual(history.items.map(({ id, allocatedPaise, amountPaise }) => [id, allocatedPaise, amountPaise]), [[receipt.id, "5000", "5500"]]);
+    assert.equal((await read(`${endpoint}?status=partially_paid`)).items.length, 2);
+    assert.equal((await read(`${endpoint}?status=paid`)).items.length, 0);
+    const credit = { amountPaise: "2000", taxPaise: "360", reason: "Service credit" };
+    const key = { "Idempotency-Key": randomUUID() };
+    const note = await (await post(`${detail}/credit-notes`, credit, 201, key)).json();
+    assert.equal((await (await post(`${detail}/credit-notes`, credit, 201, key)).json()).id, note.id);
+    await post(`${detail}/credit-notes`, { ...credit, reason: "Different" }, 409, key);
+    await post(`${detail}/credit-notes`, { ...credit, amountPaise: "17000" }, 409, { "Idempotency-Key": randomUUID() });
+    const credited = await read(detail);
+    assert.equal(credited.balancePaise, "16601");
+    assert.equal(credited.paymentStatus, "partially_paid");
+    assert.equal(credited.creditPaise, "2000");
+    const url = `${prefix}/analytics/overview?from=${today}&to=${today}`;
+    assert.equal((await read(url)).metrics.outstanding.amountPaise, "39702");
+    await post(`${detail}/close`, { status: "cancelled", reason: "Cannot cancel a paid allocation" }, 409);
+    await post(`${detail}/close`, { status: "written_off", reason: "Approved write-off" }, 200);
+    const result = await read(detail);
+    assert.equal(result.status, "written_off");
+    assert.equal(result.balancePaise, "0");
+    assert.equal(result.writeOffPaise, "16601");
+    assert.equal(result.paidPaise, "5000");
+    assert.equal(result.risk, null);
+    const metrics = (await read(url)).metrics;
+    assert.equal(metrics.outstanding.amountPaise, "23101");
+    assert.equal(metrics.collected, "5500");
+    await post(`${prefix}/payments/record`, { receivedOn: today, amountPaise: "1", allocations: [{ invoiceId: invoice.id, amountPaise: "1" }] },
+      409, { "Idempotency-Key": randomUUID() });
+    const timeline = await read(`${detail}/activity?limit=2`);
+    assert.deepEqual(timeline.items.map(({ action }) => action), ["invoice.written_off", "invoice.credit_added"]);
+    assert.ok((await read(`${detail}/activity?after=${timeline.nextCursor}`)).items.some(({ action }) => action === "payment.recorded"));
+
+    const pdf = await call(`${detail}/pdf?download=1`, 200, { cookie });
+    assert.match(pdf.headers.get("content-disposition"), /^attachment/);
+    const bytes = Buffer.from(await pdf.arrayBuffer());
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    const output = process.env.PAYFLOW_TEST_PDF_PATH;
+    if (output) { await mkdir(dirname(output), { recursive: true }); await writeFile(output, bytes); }
+    const form = new FormData();
+    form.set("file", new Blob([bytes], { type: "application/pdf" }), "synthetic invoice.pdf");
+    const attached = await fetch(origin + `${detail}/documents`, { method: "POST", headers: { Origin: origin, Cookie: cookie }, body: form });
+    assert.equal(attached.status, 201, await attached.clone().text());
+    const file = await attached.json();
+    const download = await call(`${detail}/documents/${file.id}`, 200, { cookie });
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes);
+    await call(`${otherPrefix}/invoices/${invoice.id}/documents/${file.id}`, 404, { cookie });
+    await call(`${detail}/pdf`, 401);
+    await call(`/api/v1/orgs/${randomUUID()}/invoices/${invoice.id}/close`, 403,
+      { method: "POST", cookie, body: { status: "cancelled", reason: "Unauthorized fixture" } });
+
+    const batchInvoice = imported.ids[0];
+    await post(`${endpoint}/${batchInvoice}/issue`, undefined, 200);
+    const concurrent = await Promise.all([
+      call(`${endpoint}/${batchInvoice}/credit-notes`, undefined, { method: "POST", cookie,
+        body: { amountPaise: "40", reason: "Concurrent synthetic credit" }, headers: { "Idempotency-Key": randomUUID() } }),
+      call(`${prefix}/payments/record`, undefined, { method: "POST", cookie, headers: { "Idempotency-Key": randomUUID() },
+        body: { receivedOn: today, amountPaise: "40", allocations: [{ invoiceId: batchInvoice, amountPaise: "40" }] } }),
+    ]);
+    assert.deepEqual(concurrent.map(({ status }) => status).sort(), [201, 409]);
+    assert.equal((await read(`${endpoint}/${batchInvoice}`)).balancePaise, "10");
+
+    const frontend = process.env.TEST_FRONTEND_URL;
+    if (frontend && process.env.PAYFLOW_TEST_INVOICE_BROWSER === "1") {
+      await call("/api/auth/organization/set-active", 200, { method: "POST", cookie, base: frontend,
+        body: { organizationId: prefix.split("/").at(-1) } });
+      const browser = await launchChromium();
+      try {
+        const context = await browser.newContext({ baseURL: frontend, viewport: { width: 1440, height: 900 } });
+        const separator = cookie.indexOf("=");
+        await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: frontend }]);
+        const page = await context.newPage();
+        await page.goto("/workspace/invoices");
+        await page.getByRole("columnheader", { name: "Days overdue" }).waitFor();
+        await page.getByRole("searchbox", { name: "Search" }).fill(invoice.number);
+        await page.getByRole("button", { name: "Apply filters" }).click();
+        await page.getByRole("link", { name: invoice.number, exact: true }).click();
+        await page.getByRole("heading", { name: "Payment allocation history" }).waitFor();
+        await page.getByRole("link", { name: "Download invoice PDF" }).waitFor();
+        await page.setViewportSize({ width: 320, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      } finally { await browser.close(); }
+    }
+  });
+});
+
+test("invoice source verification is human-gated, and recurring schedules create one draft per occurrence", async () => {
+  await fixture(async ({ pool, cookie, prefix, otherPrefix, firstCustomer }) => {
+    const { createIdentity } = await import("../dist/modules/identity/auth.js");
+    const { InvoiceExtraction, signReview, verifyReview } = await import("../dist/modules/invoices/invoice-extraction.js");
+    const { invoiceFile } = await import("../dist/modules/invoices/invoice-records.js");
+    const { InvoiceRecurrence, nextRunDate } = await import("../dist/modules/invoices/invoice-recurrence.js");
+    const org = prefix.split("/").at(-1);
+    const endpoint = `${prefix}/invoices`;
+    const owner = { cookie, origin };
+    const identity = createIdentity();
+    const secret = "synthetic-invoice-transport-secret-for-tests";
+    const previous = process.env.INVOICE_EXTRACTION_SECRET;
+    process.env.INVOICE_EXTRACTION_SECRET = secret;
+    try {
+      const source = invoiceFile({ originalname: "synthetic.png", buffer: Buffer.from("89504e470d0a1a0a74657374", "hex") });
+      const altered = invoiceFile({ originalname: "synthetic.png", buffer: Buffer.from("89504e470d0a1a0a31323334", "hex") });
+      let requests = 0;
+      const extract = new InvoiceExtraction(identity, async (url, request) => {
+        requests++;
+        assert.equal(url.pathname, "/internal/invoices/extract");
+        assert.equal(request.headers.Authorization, `Bearer ${secret}`);
+        assert.deepEqual(Buffer.from(request.body), source.content);
+        return Response.json({ number: "UNVERIFIED", items: [] });
+      });
+      await assert.rejects(extract.extract(owner, org, source, "false"), { status: 400 });
+      assert.equal(requests, 0);
+      const review = await extract.extract(owner, org, source, "true");
+      assert.equal(review.suggestions.number, "UNVERIFIED");
+      assert.equal((await pool.query("select count(*)::int as count from payflow.invoices where organization_id=$1", [org])).rows[0].count, 0);
+      const invoice = { customerId: firstCustomer.id, number: "VERIFIED", paymentTermsDays: 30, items: [line] };
+      const submit = (file, data, organization = org) => extract.save(owner, organization, file,
+        JSON.stringify({ proof: review.proof, invoice, ...data }));
+      await assert.rejects(submit(source, { approved: false }), { status: 400 });
+      await assert.rejects(submit(altered, { approved: true }), { status: 400 });
+      await assert.rejects(submit(source, { approved: true }, otherPrefix.split("/").at(-1)), { status: 400 });
+      const proofContext = { org, actorId: randomUUID(), sourceHash: source.sourceHash, runId: randomUUID(), expires: Date.now() - 1000 };
+      assert.throws(() => verifyReview(signReview(proofContext, secret), proofContext, secret), { status: 400 });
+      const saved = await submit(source, { approved: true });
+      assert.equal(saved.number, "VERIFIED");
+      assert.equal(saved.status, "draft");
+      assert.equal(saved.documents.length, 1);
+      await assert.rejects(submit(source, { approved: true, invoice: { ...invoice, number: "REPLAY" } }), { status: 409 });
+      const audited = await pool.query(`select action from payflow.audit_events where organization_id=$1
+        and action like 'invoice.extraction_%' order by created_at`, [org]);
+      assert.deepEqual(audited.rows.map(({ action }) => action), ["invoice.extraction_started", "invoice.extraction_finished", "invoice.extraction_verified"]);
+
+      const path = `${endpoint}/${saved.id}`;
+      await call(`${path}/issue`, 200, { method: "POST", cookie });
+      const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+      await call(`${path}/recurrence`, 200, { method: "PUT", cookie, body: { active: true, frequencyMonths: 1, nextRunOn: tomorrow } });
+      const recurrence = new InvoiceRecurrence(identity);
+      await Promise.all([recurrence.runDue(tomorrow), recurrence.runDue(tomorrow)]);
+      assert.equal(nextRunDate("2027-01-31", 1, 31), "2027-02-28");
+      assert.equal(nextRunDate("2027-02-28", 1, 31), "2027-03-31");
+      const { schedule } = await (await call(`${path}/recurrence`, 200, { cookie })).json();
+      assert.ok(schedule.lastDraftId);
+      assert.equal(schedule.lastRunOn, tomorrow);
+      await call(`${path}/recurrence`, 409, { method: "PUT", cookie, body: { active: true, frequencyMonths: 1, nextRunOn: tomorrow } });
+      const recurring = await (await call(`${endpoint}/${schedule.lastDraftId}`, 200, { cookie })).json();
+      assert.equal(recurring.status, "draft");
+      assert.equal(recurring.totalPaise, saved.totalPaise);
+      assert.equal(recurring.documents.length, 0);
+      assert.equal((await pool.query("select count(*)::int as count from payflow.invoices where organization_id=$1", [org])).rows[0].count, 2);
+    } finally {
+      if (previous === undefined) delete process.env.INVOICE_EXTRACTION_SECRET;
+      else process.env.INVOICE_EXTRACTION_SECRET = previous;
+      await identity.pool.end();
+    }
+  });
+});
+
+test("overview uses historical tenant records, provides drill-down and CSV, and audits internal insights", async () => {
+  await fixture(async ({ pool, cookie, prefix, otherPrefix }) => {
+    const org = prefix.split("/").at(-1);
+    const date = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const period = { from: date(-10), to: date(-1) };
+    const query = new URLSearchParams(period).toString();
+    const recipient = "overview-customer@example.test";
+    const customer = await (await call(`${prefix}/customers`, 201, { method: "POST", cookie,
+      body: { name: "Synthetic Overview Customer", email: recipient },
+    })).json();
+    const overdue = await createInvoice(prefix, cookie, customer.id, "OVERVIEW-OVERDUE");
+    const settled = await createInvoice(prefix, cookie, customer.id, "OVERVIEW-SETTLED");
+    const upcoming = await createInvoice(prefix, cookie, customer.id, "OVERVIEW-UPCOMING");
+    await createInvoice(prefix, cookie, customer.id, "OVERVIEW-DRAFT", false);
+    async function setDates(id, issued, due) {
+      await pool.query(`UPDATE payflow.invoices SET issued_at=($1::date::timestamp at time zone 'UTC'), due_date=$2
+        WHERE organization_id=$3 AND id=$4`, [date(issued), date(due), org, id]);
+    }
+    await setDates(overdue, -17, -70);
+    await setDates(settled, -17, -6);
+    await setDates(upcoming, -5, 5);
+    const pay = async (day, allocations) => (await (await call(`${prefix}/payments/record`, 201, {
+      cookie, method: "POST", headers: { "Idempotency-Key": randomUUID() },
+      body: { receivedOn: date(day), amountPaise: String(allocations.reduce((sum, item) => sum + Number(item.amountPaise), 0)), allocations },
+    })).json());
+    await pay(-13, [{ invoiceId: overdue, amountPaise: "4000" }]);
+    const receipt = await pay(-4, [{ invoiceId: overdue, amountPaise: "5000" }, { invoiceId: settled, amountPaise: "30003" }]);
+    await pay(0, [{ invoiceId: overdue, amountPaise: "1000" }]);
+
+    const dispute = await (await call(`${prefix}/disputes`, 201, { cookie, method: "POST",
+      body: { invoiceId: overdue, reason: "Synthetic billing question" } })).json();
+    await call(`${prefix}/disputes/${dispute.id}/transition`, 200,
+      { cookie, method: "POST", body: { status: "rejected", note: "Closed after the reporting date" } });
+    await pool.query(`UPDATE payflow.dispute_history SET created_at=($1::date::timestamp at time zone 'UTC')
+      WHERE organization_id=$2 AND dispute_id=$3 AND sequence=1`, [date(-3), org, dispute.id]);
+
+    const runId = randomUUID();
+    await pool.query(`INSERT INTO payflow.collection_runs
+      (organization_id,id,invoice_id,actor_id,capability_hash,expires_at,finished_at,created_at)
+      SELECT $1,$2,$3,"userId",$4,now(),now(),($5::date::timestamp at time zone 'UTC')
+      FROM payflow.member WHERE "organizationId"=$1`, [org, runId, upcoming, randomBytes(32).toString("hex"), date(-3)]);
+    await pool.query(`INSERT INTO payflow.reminder_drafts (organization_id,run_id,recipient,subject,body,created_at)
+      VALUES ($1,$2,$3,'Private synthetic subject','Private synthetic body',($4::date::timestamp at time zone 'UTC'))`,
+    [org, runId, recipient, date(-3)]);
+
+    const endpoint = `${prefix}/analytics/overview`;
+    await call(endpoint, 401);
+    await call(`/api/v1/orgs/${randomUUID()}/analytics/overview`, 403, { cookie });
+    await call(`${endpoint}?from=${period.from}`, 400, { cookie });
+    await call(`${endpoint}/details?view=unrecognized`, 400, { cookie });
+    const read = async (path, range = query) => (await call(`${path}?${range}`, 200, { cookie })).json();
+    const report = await read(endpoint);
+    assert.deepEqual(report.metrics, {
+      outstanding: { amountPaise: "51006", count: 2 }, overdue: { amountPaise: "21003", count: 1 },
+      disputed: { amountPaise: "21003", count: 1 }, dueSoon: { amountPaise: "30003", count: 1 },
+      collected: "35003", highRisk: 1, efficiencyBps: 10000, paymentDaysHundredths: 1300,
+    });
+    assert.equal(report.previousMetrics.collected, "4000");
+    assert.equal(report.previousMetrics.disputed.amountPaise, "0");
+    assert.deepEqual(report.forecast.windows.map((window) => window.amountPaise), Array(4).fill("30003"));
+    assert.equal(report.operations.pendingApprovals, 1);
+    assert.deepEqual(report.operations.runs.map(({ id, status }) => [id, status]), [[runId, "drafted"]]);
+    assert.doesNotMatch(JSON.stringify(report), /Private synthetic|overview-customer@example\.test/);
+    assert.equal((await read(`${otherPrefix}/analytics/overview`)).metrics.outstanding.count, 0);
+    const payments = await read(`${endpoint}/details`, `${query}&view=collected`);
+    assert.deepEqual(payments.items.map(({ id, amountPaise }) => [id, amountPaise]), [[receipt.id, "35003"]]);
+    assert.equal((await read(`${endpoint}/details`, `${query}&view=disputed`)).items[0].invoiceId, overdue);
+    const csv = await call(`${endpoint}.csv?${query}`, 200, { cookie });
+    assert.match(csv.headers.get("content-disposition"), /attachment/);
+    assert.match(await csv.text(), /Collected,INR paise,35003,4000/);
+
+    const { createIdentity } = await import("../dist/modules/identity/auth.js");
+    const { OverviewInsightService } = await import("../dist/modules/analytics/overview-insights.js");
+    const identity = createIdentity();
+    const oldSecret = process.env.OVERVIEW_INSIGHTS_SECRET;
+    process.env.OVERVIEW_INSIGHTS_SECRET = "synthetic-insights-transport-secret-for-tests";
+    try {
+      const headers = { cookie, origin };
+      let calls = 0;
+      const generate = async (url, request) => {
+        calls++;
+        assert.equal(url.pathname, "/internal/analytics/insights");
+        assert.deepEqual(Object.keys(JSON.parse(request.body)), ["signals"]);
+        assert.doesNotMatch(request.body, /Synthetic Overview Customer|OVERVIEW-|@example.test/);
+        return Response.json({ suggestions: [{ topic: "overdue", summary: "Review the largest overdue balances." }] });
+      };
+      const insights = new OverviewInsightService(identity, generate);
+      const result = await insights.generate(headers, org, period);
+      assert.equal(result.suggestions[0].topic, "overdue");
+      assert.equal((await insights.generate(headers, org, period)).suggestions[0].topic, "overdue");
+      assert.equal(calls, 1);
+      assert.equal((await read(endpoint)).insights.report.suggestions[0].summary, "Review the largest overdue balances.");
+      const audit = await pool.query(`SELECT action FROM payflow.audit_events
+        WHERE organization_id=$1 AND action LIKE 'analytics.insights.%' ORDER BY action`, [org]);
+      assert.deepEqual(audit.rows.map(({ action }) => action), ["analytics.insights.completed", "analytics.insights.started"]);
+      await assert.rejects(insights.generate(headers, org, { ...period, from: date(-9) }), { status: 429 });
+      await pool.query(`UPDATE payflow.audit_events SET created_at=now() - interval '61 seconds'
+        WHERE organization_id=$1 AND action='analytics.insights.started'`, [org]);
+      const setRole = (role) => pool.query('UPDATE payflow.member SET role=$1 WHERE "organizationId"=$2', [role, org]);
+      const revoked = new OverviewInsightService(identity, async (...args) => {
+        await setRole("member");
+        return generate(...args);
+      });
+      await assert.rejects(revoked.generate(headers, org, { ...period, from: date(-9) }), { status: 403 });
+      const terminal = await pool.query(`SELECT count(*)::int as count FROM payflow.audit_events
+        WHERE organization_id=$1 AND action='analytics.insights.completed'`, [org]);
+      assert.equal(terminal.rows[0].count, 2);
+      await setRole("owner");
+    } finally {
+      if (oldSecret === undefined) delete process.env.OVERVIEW_INSIGHTS_SECRET;
+      else process.env.OVERVIEW_INSIGHTS_SECRET = oldSecret;
+      await identity.pool.end();
+    }
+
+    const frontend = process.env.TEST_FRONTEND_URL;
+    if (frontend) {
+      await call("/api/auth/organization/set-active", 200, { cookie, method: "POST", body: { organizationId: org } });
+      const overview = await call(`/workspace?${query}`, 200, { cookie, base: frontend });
+      assert.ok((await overview.text()).includes("AI Financial Insights"));
+      const details = await call(`/workspace/overview/details?${query}&view=overdue`, 200, { cookie, base: frontend });
+      assert.ok((await details.text()).includes("OVERVIEW-OVERDUE"));
+      const exported = await call(`/workspace/overview/export?${query}`, 200, { cookie, base: frontend });
+      assert.match(exported.headers.get("content-disposition"), /attachment/);
+    }
+    if (frontend && process.env.PAYFLOW_TEST_OVERVIEW_BROWSER === "1") {
+      const browser = await launchChromium();
+      try {
+        const context = await browser.newContext({ baseURL: frontend, viewport: { width: 1440, height: 900 } });
+        const separator = cookie.indexOf("=");
+        await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: frontend, httpOnly: true }]);
+        const page = await context.newPage();
+        await page.goto("/workspace");
+        await page.getByLabel("From", { exact: true }).fill(period.from);
+        await page.getByLabel("To", { exact: true }).fill(period.to);
+        await page.getByRole("button", { name: "Apply dates" }).click();
+        const collected = page.getByRole("link", { name: "Total collected", exact: true });
+        await collected.getByText("₹350.03", { exact: true }).waitFor();
+        await collected.click();
+        await page.getByRole("heading", { name: "Payments received" }).waitFor();
+        await page.getByText("₹350.03", { exact: true }).waitFor();
+        await page.getByRole("link", { name: "Back to Overview" }).click();
+        await page.locator("#expected-inflows").getByRole("link", { name: /90 days/ }).click();
+        await page.getByRole("heading", { name: "Projected gross inflows within 90 days" }).waitFor();
+        await page.getByRole("link", { name: "Back to Overview" }).click();
+        const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click()]);
+        assert.match(download.suggestedFilename(), /^payflow-overview/);
+        for (const width of [820, 390, 320]) {
+          await page.setViewportSize({ width, height: 780 });
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `Overview overflows at ${width}px`);
+        }
+        await page.getByRole("button", { name: "Refresh" }).click();
+        await page.getByRole("link", { name: "Total collected", exact: true }).waitFor();
+      } finally {
+        await browser.close();
+      }
+    }
+    await pool.query('UPDATE payflow.member SET role=$1 WHERE "organizationId"=$2', ["member", org]);
+    const memberReport = await read(endpoint);
+    assert.equal(memberReport.operations, null);
+    assert.equal(memberReport.insights, null);
+    await call(`${endpoint}/insights`, 403, { cookie, method: "POST", body: period });
+  });
+});
+
 test("live Groq release demo issues an invoice, records a partial payment, and delivers one approved reminder", {
   skip: process.env.PAYFLOW_TEST_LIVE_GROQ !== "1", timeout: 180_000,
 }, async () => {
@@ -86,7 +463,6 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
     assert.ok(url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),
       "Run the release demo against loopback services with a disposable database and Mailpit");
   }
-  const { chromium } = await import("playwright");
   await fixture(async ({ pool, cookie, prefix }) => {
     const recipient = `release-${randomUUID()}@example.test`;
     const customer = await (await call(`${prefix}/customers`, 201, { method: "POST", cookie,
@@ -130,7 +506,7 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
     }
     assert.equal((await inbox()).length, 0);
     await call(`/api/auth/organization/set-active`, 200, { method: "POST", cookie, body: { organizationId: orgId } });
-    const browser = await chromium.launch();
+    const browser = await launchChromium();
     try {
       const context = await browser.newContext({ baseURL: frontend, viewport: { width: 1440, height: 900 } });
       const separator = cookie.indexOf("=");
@@ -198,6 +574,14 @@ test("reminder approvals bind the recipient and revision and reject stale or ine
     await pool.query(`INSERT INTO payflow.reminder_drafts (organization_id,id,run_id,recipient,subject,body)
       VALUES ($1,$2,$3,$4,'Payment reminder','Please review your outstanding invoice.')`, [orgId, draftId, runId, recipient]);
     const path = `${prefix}/reminder-drafts/${draftId}`;
+    const pending = async (tenant = prefix) => (await (await call(`${tenant}/reminder-drafts/pending-count`, 200, { cookie })).json()).count;
+    const overdue = async (tenant = prefix) => (await (await call(`${tenant}/analytics/overdue-count`, 200, { cookie })).json()).count;
+    await pool.query("UPDATE payflow.invoices SET due_date='2000-01-01' WHERE organization_id=$1 AND id=$2", [orgId, invoiceId]);
+    assert.equal(await overdue(), 1);
+    assert.equal(await overdue(otherPrefix), 0);
+    assert.equal(await pending(), 1);
+    assert.equal(await pending(otherPrefix), 0);
+    await call(`${prefix}/reminder-drafts/pending-count`, 401);
     const detail = async () => (await call(path, 200, { cookie })).json();
     const approve = async (revision, status = 200) =>
       (await call(`${path}/approve`, status, { method: "POST", cookie, body: { revision } })).json();
@@ -217,13 +601,18 @@ test("reminder approvals bind the recipient and revision and reject stale or ine
       assert.match(html, /Payment reminders/);
       assert.match(html, /billing@example\.test/);
       assert.match(html, /Approve revision/);
+      const text = html.replaceAll("<!-- -->", "");
+      assert.ok(text.includes("2 items to review"), "Expected an overdue invoice and a pending approval");
+      assert.ok(text.includes("1 pending approval"), "Expected an accessible pending approvals badge");
     }
     const [first, replay] = await Promise.all([approve(1), approve(1)]);
     assert.deepEqual(first, replay);
     assert.equal((await detail()).status, "approved");
+    assert.equal(await pending(), 0);
     const revised = await revise(1, "Updated reminder");
     assert.equal(revised.revision, 2);
     assert.equal(revised.status, "draft");
+    assert.equal(await pending(), 1);
     await approve(1, 409);
     const second = await approve(2);
     assert.notEqual(second.approvalId, first.approvalId);
@@ -240,11 +629,14 @@ test("reminder approvals bind the recipient and revision and reject stale or ine
     const refreshed = await revise(2, "Updated reminder");
     assert.equal(refreshed.revision, 3);
     assert.equal(refreshed.recipient, replacement);
+    assert.equal(await pending(), 1);
     const dispute = await (await call(`${prefix}/disputes`, 201, { method: "POST", cookie,
       body: { invoiceId, reason: "Synthetic dispute" } })).json();
+    assert.equal(await pending(), 0);
     await approve(3, 409);
     await call(`${prefix}/disputes/${dispute.id}/transition`, 200, { method: "POST", cookie,
       body: { status: "rejected", note: "Synthetic test resolution" } });
+    assert.equal(await pending(), 1);
     const third = await approve(3);
     const { rows } = await pool.query(`SELECT recipient,subject,body,revision,actor_id,invalidated_at
       FROM payflow.reminder_approvals WHERE organization_id=$1 AND draft_id=$2 ORDER BY revision`, [orgId, draftId]);
@@ -293,6 +685,7 @@ test("reminder approvals bind the recipient and revision and reject stale or ine
       assert.doesNotMatch(JSON.stringify(history), /@example\.test/);
     }
     await pool.query("UPDATE payflow.invoices SET balance_paise=0 WHERE organization_id=$1 AND id=$2", [orgId, invoiceId]);
+    assert.equal(await overdue(), 0);
     await approve(3, 409);
     await pool.query(`UPDATE payflow.member SET role='member' WHERE "organizationId"=$1`, [orgId]);
     await call(path, 403, { cookie });

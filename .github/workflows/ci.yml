@@ -36,6 +36,7 @@ jobs:
         run: PYTHONPATH=services/ai/src uv run --locked --project services/ai python -m unittest discover -s services/ai/tests
       - run: pnpm build
       - run: pnpm typecheck
+      - run: pnpm --filter @payflow/backend exec playwright install --with-deps chromium
       - run: docker compose up -d --wait
       - run: pnpm db:migrate
       - run: pnpm db:migrate
@@ -46,6 +47,9 @@ jobs:
           export BETTER_AUTH_URL=http://127.0.0.1:3001
           export FRONTEND_ORIGIN=http://127.0.0.1:3000
           export TEST_FRONTEND_URL="$FRONTEND_ORIGIN"
+          export PAYFLOW_TEST_OVERVIEW_BROWSER=1
+          export PAYFLOW_TEST_CUSTOMER_BROWSER=1
+          export PAYFLOW_TEST_INVOICE_BROWSER=1
           pnpm --filter @payflow/backend start &
           pnpm --filter @payflow/frontend start &
           uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
