@@ -29,18 +29,18 @@ export class TenantAccess {
   async within<T>(
     headers: IncomingMessage["headers"],
     organizationId: string,
-    access: "read" | "write" | "owner_read",
+    access: "read" | "write" | "owner_read" | "member_write",
     operation: (transaction: Transaction, actorId: string) => Promise<T>,
     config?: { isolationLevel: "repeatable read" },
   ): Promise<T> {
     const session = await this.identity.auth.api.getSession({ headers: fromNodeHeaders(headers) });
     if (!session) throw new UnauthorizedException();
-    if (access === "write" && !this.identity.trustedOrigins.some((origin) => origin === headers.origin)) {
+    if ((access === "write" || access === "member_write") && !this.identity.trustedOrigins.some((origin) => origin === headers.origin)) {
       throw new ForbiddenException("Untrusted request origin");
     }
 
     return this.db.transaction(async (transaction) => {
-      await requireMembership(transaction, organizationId, session.user.id, access === "owner_read" ? "write" : access);
+      await requireMembership(transaction, organizationId, session.user.id, access === "owner_read" || access === "write" ? "write" : "read");
       return operation(transaction, session.user.id);
     }, config);
   }

@@ -7,7 +7,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const { identity, organizations, activeId, canManage } = await workspaceAccess();
   const counts = activeId ? await workspaceCounts(activeId, canManage) : null;
   return (
-    <WorkspaceShell counts={counts} controls={
+    <WorkspaceShell counts={counts} orgId={activeId} canManage={canManage} controls={
       <WorkspaceControls organizations={organizations} activeId={activeId ?? ""}
         name={identity.user.name} email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canManage} />
     }>

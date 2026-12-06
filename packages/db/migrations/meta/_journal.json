@@ -99,6 +99,48 @@
       "when": 1796369305389,
       "tag": "0013_invoice_recurrence_replay_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796534736924,
+      "tag": "0014_payments_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796536542756,
+      "tag": "0015_bank_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796538301583,
+      "tag": "0016_risk_intelligence",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796539641516,
+      "tag": "0017_collection_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796541360558,
+      "tag": "0018_approval_center",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796559814100,
+      "tag": "0019_action_center",
+      "breakpoints": true
     }
   ]
 }

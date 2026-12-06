@@ -69,15 +69,55 @@ function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () 
   );
 }
 
-export function WorkspaceShell({ counts, controls, children }: {
+export function WorkspaceShell({ counts, orgId, canManage, controls, children }: {
   counts: Counts;
+  orgId?: string;
+  canManage: boolean;
   controls: ReactNode;
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [polled, setPolled] = useState<{ source: Counts; orgId: string; counts: Counts }>();
   const drawer = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
+  const visibleCounts = polled?.source === counts && polled.orgId === orgId ? polled.counts : counts;
+
+  useEffect(() => {
+    if (!orgId) return;
+    const prefix = "/api/v1/orgs/" + orgId;
+    const abort = new AbortController();
+    let pending = false;
+    async function readCount(path: string) {
+      try {
+        const response = await fetch(prefix + path, { cache: "no-store", signal: abort.signal });
+        if (!response.ok) return null;
+        const { count } = await response.json();
+        return Number.isSafeInteger(count) && count >= 0 ? count as number : null;
+      } catch { return null; }
+    }
+    async function refreshBadge() {
+      if (pending || !orgId || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const [actionCenter, approvals] = await Promise.all([
+          readCount("/action-center/open-count"), canManage ? readCount("/approval-requests/pending-count") : null,
+        ]);
+        if (!abort.signal.aborted) {
+          setPolled({ source: counts, orgId, counts: { actionCenter, approvals } });
+        }
+      } finally {
+        pending = false;
+      }
+    }
+    const timer = window.setInterval(refreshBadge, 30_000);
+    document.addEventListener("visibilitychange", refreshBadge);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshBadge);
+    };
+  }, [orgId, canManage, counts]);
 
   useEffect(() => {
     drawer.current?.close();
@@ -103,7 +143,7 @@ export function WorkspaceShell({ counts, controls, children }: {
             {collapsed ? <PanelLeftOpen aria-hidden="true" size={18} /> : <PanelLeftClose aria-hidden="true" size={18} />}
           </button>
         </div>
-        <div id="workspace-sidebar-links" className={styles.railLinks}><WorkspaceNav counts={counts} /></div>
+        <div id="workspace-sidebar-links" className={styles.railLinks}><WorkspaceNav counts={visibleCounts} /></div>
       </aside>
       <dialog ref={drawer} id="workspace-navigation-drawer" className={styles.drawer} aria-label="Workspace navigation"
         onClose={() => setDrawerOpen(false)} onClick={(event) => {
@@ -116,7 +156,7 @@ export function WorkspaceShell({ counts, controls, children }: {
             <button type="button" autoFocus className={styles.iconButton} aria-label="Close navigation"
               onClick={() => drawer.current?.close()}><X aria-hidden="true" size={20} /></button>
           </div>
-          <div className={styles.railLinks}><WorkspaceNav counts={counts} onNavigate={() => drawer.current?.close()} /></div>
+          <div className={styles.railLinks}><WorkspaceNav counts={visibleCounts} onNavigate={() => drawer.current?.close()} /></div>
         </div>
       </dialog>
       <div className={styles.content}>

@@ -50,6 +50,16 @@ jobs:
           export PAYFLOW_TEST_OVERVIEW_BROWSER=1
           export PAYFLOW_TEST_CUSTOMER_BROWSER=1
           export PAYFLOW_TEST_INVOICE_BROWSER=1
+          export PAYFLOW_TEST_PAYMENTS_BROWSER=1
+          export PAYFLOW_TEST_RECONCILIATION_BROWSER=1
+          export PAYFLOW_TEST_RISK_BROWSER=1
+          export PAYFLOW_TEST_COLLECTION_BROWSER=1
+          export PAYFLOW_TEST_ACTION_BROWSER=1
+          export PAYFLOW_RISK_SCHEDULER=0
+          export PAYFLOW_COLLECTION_SCHEDULER=0
+          export PAYFLOW_APPROVAL_WORKER=0
+          export PAYFLOW_ACTION_WORKER=0
+          export REMINDER_SANDBOX_ONLY=1
           pnpm --filter @payflow/backend start &
           pnpm --filter @payflow/frontend start &
           uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
@@ -60,7 +70,12 @@ jobs:
           pnpm --filter @payflow/backend test:identity
           pnpm --filter @payflow/backend test:customers
           pnpm --filter @payflow/backend test:receivables
+          pnpm --filter @payflow/backend test:reconciliation
+          pnpm --filter @payflow/backend test:risk
           pnpm --filter @payflow/backend test:collections
+          pnpm --filter @payflow/backend test:collection-workspace
+          pnpm --filter @payflow/backend test:approvals
+          pnpm --filter @payflow/backend test:action-center
       - name: Stop local dependencies
         if: always()
         run: docker compose down -v

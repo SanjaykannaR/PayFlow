@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { backendQuery } from "../../../auth-server";
+import { NewRequest } from "../../approvals/approval-controls";
 import { displayDate, rupees, statusLabel } from "../../invoices/receivables";
 import { workspaceAccess } from "../../workspace-server";
 import { ProfileActions } from "../customer-manager";
@@ -12,7 +13,7 @@ import styles from "../customers.module.css";
 type Entry = {
   id: string; invoiceId?: string; number?: string; dueDate?: string; date?: string; resolvedOn?: string; status?: string;
   amountPaise?: string; totalPaise?: string; balancePaise?: string; score?: number; level?: string; reasons?: string[];
-  reason?: string; note?: string; invoiceCount?: number; subject?: string; recipient?: string; actor?: string; action?: string;
+  reason?: string; note?: string; invoiceCount?: number; reversed?: boolean; subject?: string; recipient?: string; actor?: string; action?: string;
 };
 type Profile = {
   customer: Customer;
@@ -62,6 +63,8 @@ export default async function CustomerProfile({ params, searchParams }: {
         {customer.collectionPreference === "paused" && <span className="status-tag" data-tone="amber">Collections paused</span>}</div>
     </header>
     {tab === "overview" && canManage && <ProfileActions organization={activeId} customer={customer} />}
+    {tab === "overview" && canManage && customer.status === "active" && customer.collectionPreference === "email" &&
+      <NewRequest endpoint={"/api/v1/orgs/" + activeId + "/approval-requests"} resourceId={customer.id} type="workflow" />}
     <nav className={`surface ${styles.tabs}`} aria-label="Customer profile">
       {tabs.map(([key, title]) => <Link key={key} href={profileHref(customerId, key)}
         aria-current={tab === key ? "page" : undefined}>{title}</Link>)}
@@ -169,7 +172,7 @@ function RecordList({ items, tab, prefix, manager }: { items: Entry[]; tab: Cust
   if (!items.length) return <p className={styles.empty}>{empty[tab] ?? "No records on this page."}</p>;
   return <ul className={`surface ${styles.panel} ${styles.records}`}>{items.map((entry) => {
     const invoice = entry.invoiceId ?? (tab === "invoices" || tab === "risk-analysis" ? entry.id : null);
-    const title = entry.subject ?? entry.number ?? (tab === "payments" ? "Payment received"
+    const title = entry.subject ?? entry.number ?? (tab === "payments" ? (entry.reversed ? "Payment reversed" : "Payment received")
       : tab === "payment-promises" ? "Payment promise" : timelineLabels[entry.action ?? ""] ?? entry.action ?? "Activity");
     const detail = entry.reasons?.join(" · ") || entry.reason || entry.note || entry.recipient
       || (entry.invoiceCount ? `Applied to ${entry.invoiceCount} ${entry.invoiceCount === 1 ? "invoice" : "invoices"}` : entry.actor);
@@ -177,7 +180,8 @@ function RecordList({ items, tab, prefix, manager }: { items: Entry[]; tab: Cust
     const date = entry.dueDate ?? entry.date;
     const status = entry.level ? `${entry.level} · ${entry.score}/100`
       : entry.status ? (statusLabel[entry.status as keyof typeof statusLabel] ?? entry.status.replaceAll("_", " ")) : null;
-    const link = invoice ? `/workspace/invoices?invoice=${invoice}${tab === "disputes" ? `&dispute=${entry.id}` : ""}` : null;
+    const link = tab === "payments" ? `/workspace/payments/${entry.id}`
+      : invoice ? `/workspace/invoices?invoice=${invoice}${tab === "disputes" ? `&dispute=${entry.id}` : ""}` : null;
     return <li key={entry.id}>
       <div>{link ? <Link href={link} className={styles.textLink}>{title}</Link> : <strong>{title}</strong>}
         {detail && <p className={styles.muted}>{detail}</p>}

@@ -18,7 +18,7 @@ Tenant members can read invoice records, PDF previews, and documents. Owners and
 | `POST /extract`, `POST /verified-extraction` | Extraction accepts multipart `file` and `consent=true`. The response contains suggestions and a proof bound to the source, tenant, and actor. Verified save accepts the original multipart `file` and JSON `review` with `proof`, reviewed `invoice`, and `approved: true`. Saving creates a draft only. |
 | `GET /{id}/recurrence`, `PUT /{id}/recurrence` | Read and configure monthly, quarterly, or annual recurrence from an issued invoice. The worker creates drafts and never issues, delivers, or collects them automatically. |
 
-Actual lifecycle values are draft, issued, cancelled, and written off. Unpaid, partially paid, paid, and overdue flags and active disputes are independent. Payment totals come from allocations. Credits and write-offs reduce open balances without increasing receipts. Historical analytics retain actual issue and payment events and apply credits and closure events by their UTC date. All money uses integer INR paise strings.
+Actual lifecycle values are draft, issued, cancelled, and written off. Unpaid, partially paid, paid, and overdue flags and active disputes are independent. Payment totals come from active allocations. Credits and write-offs reduce open balances without increasing receipts. Reversing allocated cash reopens the balance it had covered and preserves any previous write-off. Historical analytics apply receipts, credit allocations, reversals, credits, and write-offs by their UTC dates. All money uses integer INR paise strings.
 
 Lines have positive integer quantities and unit prices, optional fixed discounts in paise, and a configured GST rate in basis points. Taxable base equals quantity times unit price less discount. Round combined tax half up at the line, then split intra-state tax equally with any odd paise assigned to the state or territory component. Inter-state tax is recorded as IGST. Rates and supply treatment are entered by the operator. PayFlow does not determine tax applicability, register e-invoices, or remit tax. [CBIC invoice and credit note rules](https://cbic-gst.gov.in/gst-invoice-rules.html)
 
@@ -30,15 +30,7 @@ Invoice directory responses are `{items,nextCursor}` with a default page size of
 
 ## Payments
 
-| Method and path | Input | Success |
-| --- | --- | --- |
-| GET `/payments` | Optional `invoiceId`, `limit`, and `after` | 200 with `{items,nextCursor}` |
-| GET `/payments/{paymentId}` | — | 200 with payment and allocations |
-| POST `/payments/record` | `Idempotency-Key` UUID header and `{receivedOn, amountPaise, allocations}` | 201 with payment and allocations, including successful replays |
-
-An allocation has `invoiceId` and positive `amountPaise`. Supply 1–100 distinct invoice IDs. The allocations must sum to the payment amount. An issued invoice can receive a partial allocation up to its remaining balance. A payment can cover multiple invoices for the same customer. Drafts, mixed-customer allocations, and overpayments return 409. Payment records are immutable. Responses contain `id`, `organizationId`, `receivedOn`, `amountPaise`, and `createdAt`. Detail and recording also return `allocations`.
-
-The idempotency key is scoped to the organization. Retries with the same payload return the same payment. A changed payload returns 409. Allocation ordering does not affect replay. A transaction locks invoice rows in UUID order, applies all allocations, and writes the audit event together.
+The [Payments API and ledger contract](payments.md) covers the register, manual receipts, credit allocation, reversals, evidence, and reporting.
 
 ## Disputes
 

@@ -4,9 +4,46 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
-- Phases 1–5 are complete. The redesigned workspace is on [`sanjay`](https://github.com/SanjaykannaR/PayFlow/tree/sanjay) at `432c02d`. The latest verified code checkpoint is `68ca25e`.
-- [Baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and the [live release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed for that checkpoint. Both workflows now use `pnpm/action-setup@v5`, and neither log contained the Node.js 20 deprecation warning.
-- Resume with Phase 6. Select a persistent staging host, deploy and seed it, and verify the demo against the staging URL. Jest and Vitest remain open under the original test plan. See the [local development runbook](runbooks/local-development.md) for startup, seeding, tests, and recovery.
+- The 6 December 2026 checkpoint on `sanjay` builds on `aba8292` (Expand PayFlow workspace and receivables management). It includes Payments, Bank Reconciliation, Risk Intelligence, AI Collection, the Approval Center, and the Action Center. Apply migrations `0014` through `0019_action_center.sql` when upgrading from the previous workspace checkpoint.
+- The checkpoint passed 43 Node tests, including the Chromium workflows, and two Action Center Python tests. PostgreSQL migration and replay, TypeScript checks, the Next.js Webpack production build, and worker smoke tests also passed. Windows Application Control blocked four existing Python suites during import.
+- The latest recorded hosted checkpoint is `68ca25e`. Its [baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and [live release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed. Hosted verification of the current expansion is pending.
+- Open release work includes hosted verification, persistent staging, live invoice extraction and AI recommendations, Redis-backed reminder delivery, and the Jest/Vitest suites from the original test plan. See the [workspace module checklist](architecture/workspace-expansion.md#module-checklist) and the [local runbook](runbooks/local-development.md).
+
+## Current codebase
+
+PayFlow AI helps Indian MSMEs manage receivables from invoice issuance and partial payment through risk review, dispute resolution, and approved collections.
+
+| Layer | Implementation |
+| --- | --- |
+| Frontend | `apps/frontend` uses Next.js App Router, React, TypeScript, Tailwind CSS, CSS modules, and Lucide. Workspace views load organization-scoped API data. shadcn/ui, TanStack Query, and Recharts remain part of the proposed stack. |
+| API and jobs | `apps/backend` is the NestJS modular monolith. Better Auth handles sessions, organization memberships, roles, and invitations. Business APIs live under `/api/v1/orgs/:orgId`, with OpenAPI at `/api/v1/docs-json`. NestJS runs recurring invoice, risk assessment, collection, approval, and Action Center workers. BullMQ coordinates email delivery. |
+| Data | `packages/db` holds the PostgreSQL/Drizzle schema and migrations through `0019_action_center.sql`. Tenant-owned queries and relationships carry organization scope. Money uses integer INR paise. Receipt, reconciliation, risk scheduling, and Action Center refresh signals commit with the financial operations that produce them. |
+| AI | `services/ai` serves FastAPI with CrewAI and scoped MCP tools for collections. The implemented provider is Groq. The service also generates optional aggregate Overview commentary and suggests fields from invoice PDFs and images. Reviewed intake creates drafts through NestJS. Reminder delivery requires human approval of the exact recipient and revision, followed by execution-time eligibility and permission checks. |
+| Infrastructure and tests | Local Compose runs PostgreSQL, Redis, and Mailpit. TypeScript uses pnpm workspaces and Python uses uv. GitHub Actions defines baseline checks and an opt-in live Groq demo. Current suites use Node's test runner, Python `unittest`, and Playwright inside backend tests. |
+
+## Workspace expansion
+
+| Workflow | Available now | Open work |
+| --- | --- | --- |
+| Action Center | Responsive workspace with nine task categories, deterministic priorities, List and Kanban views, assignment and progress tracking, notifications, history, and seven-day cash planning. Tasks resolve when source conditions clear. | Hosted verification of the recommendation provider. |
+| Overview | Date-filtered KPIs and comparisons, trends, aging, risk reasons, priority queues, collection activity, transactions, drill-downs, CSV, and optional audited AI insights. Versioned rules estimate receivables inflows over 7, 30, and 60 days. | Net cash projections depend on cash balances and expenses. |
+| Customers | Customer 360, searchable and sortable directory, CSV import/export, contacts, notes, payment promises, archival, and linked history. | Customer documents. |
+| Invoices | Searchable register, GST and discounts, independent document and payment states, PDFs, private attachments, CSV intake, reviewed AI extraction, recurring drafts, credits, write-offs, and activity history. | Live extraction verification against the deployment provider. |
+| Payments | Dashboard, searchable register, six payment methods, transaction references, multi-invoice allocation, unallocated credit, private evidence, receipt PDFs, CSV export, and audited reversals. Settled invoices invalidate earlier reminders. | Automated processor ingestion is a separate integration. |
+| Reconciliation | Mapped bank CSV import, duplicate detection, deterministic suggestions, manual and split matches, existing-payment links, exclusion, notes, and authorized unmatching. | Live bank feeds are outside the CSV workflow. |
+| Risk Intelligence | Customer and invoice scores, explicit missing-history ranges, category and trend charts, historical factor breakdowns, configurable thresholds, durable reassessment, and a read-only explanation agent. | Live model verification for the explanation agent. |
+| Disputes | Invoice-level dispute transitions and history. | Organization-wide dispute register with evidence. |
+| AI and automation | Organization-wide collection queue, bilingual reminders, scheduled draft-only follow-ups, communication and promise views, and agent activity with token usage. | Configurable cross-module workflows and live provider verification. |
+| Approval Center | Six request types, immutable versions, role and tenant checks, two-person review for sensitive actions, queued execution, and audited outcomes. | Live Redis-backed email delivery verification. |
+| Reporting and administration | Overview analytics and CSV, profile-menu organization controls and invitations, and persisted financial and AI audit history. | Dedicated Cash Flow, Reports, Team Management, Audit Logs, and Settings. |
+
+See the contracts for [Customer 360](architecture/customers.md#customer-360), [enterprise invoices](architecture/receivables.md#enterprise-invoice-contract), [Payments](architecture/payments.md), [Reconciliation](architecture/reconciliation.md), [Risk Intelligence](architecture/risk-intelligence.md), [Overview](architecture/financial-intelligence.md#overview-dashboard-contract), [AI Collection](architecture/collection-workspace.md), the [Approval Center](architecture/approval-center.md), and the [Action Center](architecture/action-center.md).
+
+### Local repository review before Payments implementation
+
+- Frontend TypeScript check, database and backend TypeScript builds, and the Next.js production build with Webpack passed. All five analytics unit tests passed after rebuilding the database and backend packages.
+- The database-backed and browser suites were not rerun during this review. The Docker engine was unavailable. Python verification was blocked by Windows Application Control on the Python 3.12 virtual-environment launcher. The base interpreter referenced by that environment was unavailable and the system Python 3.14 could not load its compiled dependencies.
+- The repository has no configured lint command. Live provider checks and staging verification remain open.
 
 ## Phase 1 — Repository and foundations
 
@@ -56,6 +93,8 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [x] Test exact balances, concurrent allocations, overpayment prevention, retries, and dispute transitions.
 - [x] Extend Invoices with GST and discounts, independent document and payment states, credit notes, write-offs, private attachments, and an activity timeline.
 - [x] Add invoice PDFs, atomic CSV draft import, recurring drafts, and AI-assisted intake with human verification.
+- [x] Build the Payments workspace and API with a dashboard, record and allocate flows, receipts, evidence, CSV export, audited reversals, and reminder invalidation.
+- [x] Build Bank Reconciliation with mapped CSV preview, duplicate tracking, explainable scores, confirmed and manual matches, split allocations, exclusions, notes, and audited unmatching.
 - [ ] Verify AI-assisted invoice extraction against the provider configured for deployment.
 
 ### Phase 3 verification
@@ -65,6 +104,9 @@ Work through one phase at a time. Record verification results, failures, and blo
 - The first build exposed conflicting Drizzle package instances across workspace packages. The shared database package now supplies the schema and query primitives, and the backend build passes.
 - The customer and invoice workspaces passed HTTP integration tests through the Next.js frontend. The first invoice workspace build rejected BigInt literals at the project's TypeScript target. Replacing the literals with a BigInt constant resolved the failure without changing the target.
 - Invoice, payment, and dispute migrations and integration tests passed on Windows PostgreSQL 18. The tests covered exact paise, partial payment rollback and replay, concurrent overpayments, tenant isolation, and competing dispute transitions. Demo seed verification used a disposable database and ran the seed twice.
+- Payments verification passed on disposable PostgreSQL 18, including fresh migrations, a migration rerun, and an upgrade from a populated legacy payment fixture. Database and backend TypeScript builds, frontend TypeScript checks, the Next.js Webpack production build, and the OpenAPI payment routes passed. Integration tests covered duplicate references, concurrent credit application and reversal, tenant and role restrictions, receipt and evidence access, reporting across a reversal, and stale reminder delivery after an invoice reopened.
+- Twenty-three tests passed across analytics, customers, collections, delivery, and receivables. This includes the Chromium Payments workflow for recording credit, settling an invoice, reversing the payment, and checking mobile and desktop layouts. Two identity and proxy tests also passed. The opt-in live Groq demo and Mailpit-dependent invitation test were outside this local run.
+- Reconciliation passed PostgreSQL 18 migration and replay checks, OpenAPI route checks, TypeScript checks for all workspace packages, and the Next.js Webpack production build. Twenty-seven tests passed across reconciliation and receivables regression suites, plus two identity and proxy tests. The tests verified malformed and overlapping CSV imports, duplicate and concurrent matching controls, authorization, both unmatch paths, audit evidence, and CSV import through match and unmatch in Chromium at mobile and desktop widths. The live Groq demo was skipped and the Mailpit invitation test was outside the run.
 
 ## Phase 4 — Financial intelligence
 
@@ -72,6 +114,8 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [x] Implement versioned payment risk rules and show the reasons behind each score.
 - [x] Build deterministic 7-, 30-, and 60-day forecasts with visible assumptions and disputed amounts.
 - [x] Verify calculations against fixed fixtures and review desktop and mobile layouts.
+- [x] Build Risk Intelligence with a five-factor deterministic engine, dashboard, detail pages, snapshots, configurable thresholds, scheduled reassessment, and grounded explanation agent.
+- [ ] Run the Risk Intelligence explanation agent against the configured deployment model.
 
 ### Phase 4 verification
 
@@ -79,6 +123,8 @@ Work through one phase at a time. Record verification results, failures, and blo
 - The frontend production build and 14 unit and integration tests passed against disposable Windows PostgreSQL and Docker Mailpit. Chrome review at 1440 px and 390 px checked page width, keyboard focus, forecast disclosure, and invoice navigation. Playwright was used after the Agent Browser executable failed to launch on Windows.
 - The workspace visual refresh adds adaptive navigation, a compact settings disclosure, animated charts, and a matching sign-in screen. Chrome review also checks reduced motion at 320 px and Escape-to-close behavior in workspace settings.
 - The redesign at `432c02d` applies Geist typography and a lavender and indigo palette across the shell, dashboard, customers, invoices, reminders, and sign-in. The invoice register shows customer and dispute status, with a split view on desktop and a full-width detail view on mobile. Local production builds, type checks, and receivables tests passed. Chrome verified the seeded workspace at desktop, 390 px, and 320 px widths, including reduced motion and execution history.
+- Risk Intelligence passed its PostgreSQL integration and Chromium workflow tests, including missing history, weighted scoring, threshold revisions, tenant isolation, snapshots, financial-event recalculation, and simulated UTC rollover. A separate smoke test with the scheduler enabled assessed a new customer and refreshed the assessment after invoice issuance. The PostgreSQL migration and replay, OpenAPI routes, TypeScript checks, and Next.js Webpack production build passed.
+- Thirty-two local Node tests passed across Risk Intelligence and the regression suites. The NestJS explanation integration used a mocked provider and verified that explanations left the stored score intact. Python source parsed successfully. Windows Application Control blocked the Python suite at import, and live Groq and Mailpit-dependent checks were outside the local run.
 
 ## Phase 5 — AI collections and audit
 
@@ -90,8 +136,21 @@ Work through one phase at a time. Record verification results, failures, and blo
 - [x] Recheck the persisted actor's current tenant membership and role when a BullMQ job executes. Test revoked permissions and cross-tenant jobs.
 - [x] Add AI execution history and audit trails for tool calls, approvals, and delivery.
 - [x] Test approval invalidation, paid and disputed invoice handling, duplicate-send prevention, and delivery with the test mail adapter.
+- [x] Build the AI Collection workspace with scoped MCP context, bilingual templates, approval requests, scheduled agent runs and retries, communication limits, and token usage.
+- [x] Implement the [Approval Center](architecture/approval-center.md) with six request types, immutable versions, tenant-scoped audit history, two-person review of sensitive actions, and separate execution outcomes.
+- [x] Implement the [Action Center](architecture/action-center.md) with event-driven task projection, deterministic priority, list and Kanban views, assignments, notifications, and seven-day shortage monitoring.
+- [ ] Run the expanded AI Collection flow against the configured live provider and deployment mail transport.
 
 ### Phase 5 verification
+
+- The Action Center passed migration and replay, migration consistency checks, OpenAPI checks, TypeScript checks, and the Next.js Webpack production build. Forty-three Node tests passed, including Chromium Action Center interactions, tenant and assignment permissions, concurrent projection and replay, settlement and reversal, bank classification, and cash snapshot calculations. A smoke test verified the enabled worker generated and resolved a task without any Action Center API reads.
+- The two Action Center Python tests passed with a mocked recommendation provider. Windows Application Control blocked four existing Python suites when they loaded `unicodedata` through the HTTP test client. Live Groq recommendations and the integrated Redis mail pipeline remain release checks. The repository has no configured lint command.
+
+- The Approval Center passed the local PostgreSQL migration and replay, OpenAPI checks, TypeScript checks, and the Next.js Webpack production build. The regression suite passed 39 tests, including Chromium workflows for two-person reversal, dynamic sidebar counts, reconciliation proposals, and Tamil reminder review and sandbox delivery. The scheduled worker also executed an approved collections pause automatically in a separate smoke test. Tests cover stale and revoked approvals, expiry, queued cancellation, existing reminder adoption, settlement invalidation, authorization, and concurrent replays.
+- The live Groq and Redis-backed mail delivery checks remain open for release verification. Local mail tests used a sandbox adapter and a local SMTP test sink. The repository has no configured lint command.
+
+- PostgreSQL migration and replay, workspace OpenAPI routes, TypeScript checks, and the Webpack production build passed. The Chromium collection demonstration used actual MCP endpoints, a simulated model plan, and a sandbox email adapter. It verified the sequence from overdue risk review through Tamil drafting, approval request, human approval, one authorized email, and an audit record. Coverage includes duplicate attempts, balance changes before delivery, disputed invoices, draft-job retries, and tenant-scoped tools. A separate smoke test verified that the enabled scheduler claimed a due follow-up on startup and saved one approval request with token usage.
+- Thirty-four Node tests passed, including the collections, delivery, risk, reconciliation, receivables, and identity regressions. Python source parsed successfully. Windows Application Control blocked local Python test discovery, and the live Groq and Mailpit-dependent checks were outside this local run.
 
 - The NestJS MCP endpoint and database migration are implemented. The disposable PostgreSQL integration test passed for capability expiry, role changes, tenant isolation, paid invoice rejection, and concurrent draft retries. Migrations applied twice.
 - FastAPI reads receivables and saves drafts through MCP. CrewAI uses Groq for generation. The Python suite and FastAPI health check passed on [hosted CI](https://github.com/SanjaykannaR/PayFlow/actions/runs/47032901612). A direct Groq request generated reminder text with synthetic input.
@@ -105,6 +164,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 - The hosted release demo uses a fresh stack on GitHub Actions with a seeded synthetic dataset. A persistent staging deployment remains open until a hosting target is selected.
 
 - [ ] Select a staging host, deploy PayFlow, seed synthetic demo data, and verify the demo and test inbox against the staging URL.
+- [ ] Verify baseline checks and the live release demo for the expanded workspace checkpoint `aba8292` or its successor.
 - [x] Document local setup, migrations, seeding, test commands, and recovery.
 - [x] Run the existing Node.js, Python, and Playwright suites against the hosted test stack.
 - [ ] Add and run the Jest and Vitest suites specified in the original test plan.

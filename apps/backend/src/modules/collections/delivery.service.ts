@@ -5,7 +5,7 @@ import { reminderApprovals, reminderDeliveries, reminderDeliveryAttempts } from 
 import nodemailer from "nodemailer";
 import { requireMembership, TenantAccess, type Identity, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
-import { lockDraft, requireReminderEligibility } from "./reminders.service.js";
+import { lockDraft, requireCurrentDraftBalance, requireReminderEligibility } from "./reminders.service.js";
 
 type Delivery = typeof reminderDeliveries.$inferSelect;
 type Approval = typeof reminderApprovals.$inferSelect;
@@ -45,13 +45,34 @@ async function approvalFor(tx: Transaction, org: string, approval: string) {
   return row;
 }
 
-async function approvedPayload(tx: Transaction, org: string, approval: Approval) {
+export async function approvedPayload(tx: Transaction, org: string, approval: Approval) {
   const { draft, invoice, recipient } = await lockDraft(tx, org, approval.draftId, approval.revision);
   const current = await approvalFor(tx, org, approval.id);
   if (current.invalidatedAt || recipient !== current.recipient || draft.recipient !== current.recipient ||
     draft.subject !== current.subject || draft.body !== current.body) throw new ConflictException("Reminder approval is stale");
   await requireReminderEligibility(tx, org, invoice);
-  return current;
+  requireCurrentDraftBalance(draft, invoice.balancePaise);
+  if (process.env.REMINDER_SANDBOX_ONLY === "1" && !/@[^@]+\.(?:test|invalid)$/i.test(current.recipient)) {
+    throw new ConflictException("Sandbox delivery requires a synthetic recipient");
+  }
+  return { current, customerId: invoice.customerId };
+}
+
+async function withinCommunicationLimit(tx: Transaction, org: string, customer: string, delivery: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"collection-send:" + org + ":" + customer},0))`);
+  const { rows } = await tx.execute(sql`
+    select l.id from payflow.reminder_deliveries l
+    join payflow.reminder_deliveries own on own.organization_id=l.organization_id and own.id=${delivery}
+    join payflow.reminder_approvals a on a.organization_id=l.organization_id and a.id=l.approval_id
+    join payflow.reminder_drafts d on d.organization_id=a.organization_id and d.id=a.draft_id
+    join payflow.collection_runs r on r.organization_id=d.organization_id and r.id=d.run_id
+    join payflow.invoices i on i.organization_id=r.organization_id and i.id=r.invoice_id
+    where l.organization_id=${org} and i.customer_id=${customer} and l.id<>own.id
+      and l.updated_at>clock_timestamp()-interval '72 hours'
+      and (l.status in ('sent','uncertain') or (l.status='sending' and (l.updated_at,l.id)<(own.updated_at,own.id)))
+    limit 1
+  `);
+  return rows.length === 0;
 }
 
 async function outcome(tx: Transaction, delivery: Delivery, approval: Approval, state: Delivery["status"],
@@ -127,10 +148,22 @@ export class DeliveryService {
       const approval = await approvalFor(tx, organizationId, delivery.approvalId);
       let approved: Approval;
       try {
+        const { rows: [center] } = await tx.execute<{ requester: string; status: string; live: boolean }>(sql`
+          select created_by as requester,status,expires_at>clock_timestamp() as live from payflow.approval_requests
+          where organization_id=${organizationId} and delivery_id=${delivery.id}`);
+        if (center && (center.status !== "executing" || !center.live)) throw new ConflictException("Approval authorization expired");
         for (const actor of [...new Set([actorId, approval.actorId])].sort()) {
           await requireMembership(tx, organizationId, actor, "write");
         }
-        approved = await approvedPayload(tx, organizationId, approval);
+        if (center && center.requester !== actorId && center.requester !== approval.actorId) {
+          await requireMembership(tx, organizationId, center.requester, "write");
+        }
+        const { current, customerId } = await approvedPayload(tx, organizationId, approval);
+        if (!await withinCommunicationLimit(tx, organizationId, customerId, delivery.id)) {
+          await outcome(tx, delivery, approval, "blocked", actorId, "customer_communication_window");
+          return;
+        }
+        approved = current;
       } catch (error) {
         if (!(error instanceof ForbiddenException || error instanceof ConflictException || error instanceof NotFoundException)) throw error;
         await outcome(tx, delivery, approval, "blocked", actorId,

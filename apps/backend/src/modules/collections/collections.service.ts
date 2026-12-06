@@ -2,12 +2,15 @@ import type { IncomingMessage } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { and, asc, drizzle, eq, gt, sql } from "@payflow/db/queries";
-import { auditEvents, collectionRuns, customers, disputes, reminderDraftHistory, reminderDrafts } from "@payflow/db/schema";
+import { auditEvents, collectionRuns, reminderDraftHistory, reminderDrafts } from "@payflow/db/schema";
 import { parseCustomerInput } from "../customers/customer-input.js";
 import { requireMembership, TenantAccess, type Identity, type Transaction } from "../identity/tenant-access.js";
 import { findInvoice } from "../invoices/invoices.service.js";
 import { recordEvent } from "../receivables/audit.js";
 import { identifier, object, page } from "../receivables/input.js";
+import { daysBetween } from "../analytics/receivables-summary.js";
+import { assignedContext, collectionPromises, collectionRisk, collectionTone, communicationHistory, draftPlan, hasRecentDraft,
+  managedTools, preventDuplicateDraft, recoverDraftApproval, renderReminder, requestDisputeReview, requestDraftApproval, todayUtc, type Language } from "./collection-policy.js";
 import { reminderContent } from "./reminder-input.js";
 
 function capabilityHash(token: string) {
@@ -16,8 +19,11 @@ function capabilityHash(token: string) {
 
 function runRows(tx: Transaction) {
   return tx.select({ id: collectionRuns.id, invoiceId: collectionRuns.invoiceId, draftId: reminderDrafts.id,
-    createdAt: collectionRuns.createdAt, status: sql<"drafted" | "failed" | "running">`case
+    createdAt: collectionRuns.createdAt, language: collectionRuns.language, source: collectionRuns.source, outcome: collectionRuns.outcome,
+    promptTokens: collectionRuns.promptTokens, completionTokens: collectionRuns.completionTokens,
+    status: sql<"drafted" | "failed" | "running" | "review">`case
       when ${reminderDrafts.id} is not null then 'drafted'
+      when ${collectionRuns.outcome} = 'dispute_review' then 'review'
       when ${collectionRuns.finishedAt} is not null or ${collectionRuns.expiresAt} <= clock_timestamp() then 'failed'
       else 'running' end`,
   }).from(collectionRuns).leftJoin(reminderDrafts, and(eq(reminderDrafts.organizationId, collectionRuns.organizationId),
@@ -33,64 +39,87 @@ export class CollectionsService {
     this.access = new TenantAccess(identity);
   }
 
-  // The orchestrator passes the capability directly to the AI service.
-  startRun(headers: IncomingMessage["headers"], org: string, invoice: string, idempotencyKey?: string) {
+  startRun(headers: IncomingMessage["headers"], org: string, invoice: string, idempotencyKey?: string,
+    language: Language = "en", source: "legacy" | "manual" = "legacy") {
     const organizationId = identifier(org, "organizationId");
     const invoiceId = identifier(invoice, "invoiceId");
-    return this.access.within(headers, organizationId, "write", async (tx, actorId) => {
-      await findInvoice(tx, organizationId, invoiceId);
-      const capability = randomBytes(32).toString("base64url");
-      const [run] = await tx.insert(collectionRuns).values({ organizationId, invoiceId, actorId,
-        idempotencyKey, capabilityHash: capabilityHash(capability), expiresAt: sql`now() + interval '5 minutes'` })
-        .onConflictDoNothing({ target: [collectionRuns.organizationId, collectionRuns.idempotencyKey] })
-        .returning({ id: collectionRuns.id });
-      if (!run) {
-        const [previous] = await tx.select().from(collectionRuns).where(and(
-          eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.idempotencyKey, idempotencyKey!),
-        ));
-        if (previous.invoiceId !== invoiceId || previous.actorId !== actorId) {
-          throw new ConflictException("Idempotency key already belongs to a different submission");
-        }
-        return { runId: previous.id, capability: undefined };
-      }
-      await recordEvent(tx, { organizationId, actorId, action: "collections.run_started", resourceId: run.id,
-        metadata: { invoiceId } });
-      return { runId: run.id, capability };
-    });
+    return this.access.within(headers, organizationId, "write", (tx, actorId) =>
+      this.reserveRun(tx, organizationId, invoiceId, actorId, language, source, idempotencyKey));
   }
 
-  async submit(headers: IncomingMessage["headers"], organizationId: string, invoiceId: string, key: string) {
-    const endpoint = new URL("/internal/collections/draft", process.env.COLLECTIONS_AI_URL ?? "http://127.0.0.1:8000");
-    const { runId, capability } = await this.startRun(headers, organizationId, invoiceId, key);
-    if (!capability) return { runId };
+  async reserveRun(tx: Transaction, organizationId: string, invoiceId: string, actorId: string, language: Language,
+    source: "legacy" | "manual" | "scheduled", idempotencyKey?: string) {
+    await findInvoice(tx, organizationId, invoiceId);
+    const capability = randomBytes(32).toString("base64url");
+    const [run] = await tx.insert(collectionRuns).values({ organizationId, invoiceId, actorId, source, language,
+      idempotencyKey, capabilityHash: capabilityHash(capability), expiresAt: sql`clock_timestamp() + interval '5 minutes'` })
+      .onConflictDoNothing({ target: [collectionRuns.organizationId, collectionRuns.idempotencyKey] })
+      .returning({ id: collectionRuns.id });
+    if (!run) {
+      const [previous] = await tx.select().from(collectionRuns).where(and(
+        eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.idempotencyKey, idempotencyKey!),
+      ));
+      if (previous.invoiceId !== invoiceId || previous.actorId !== actorId || previous.language !== language) {
+        throw new ConflictException("Idempotency key already belongs to a different submission");
+      }
+      return { runId: previous.id, capability: undefined };
+    }
+    await recordEvent(tx, { organizationId, actorId, action: "collections.run_started", resourceId: run.id,
+      metadata: { invoiceId, source, language } });
+    return { runId: run.id, capability };
+  }
 
+  async submit(headers: IncomingMessage["headers"], organizationId: string, invoiceId: string, key: string, language: Language = "en") {
+    const { runId, capability } = await this.startRun(headers, organizationId, invoiceId, key, language, "manual");
+    if (capability) await this.dispatch(organizationId, runId, capability);
+    return { runId };
+  }
+
+  async dispatch(organizationId: string, runId: string, capability: string) {
+    const endpoint = new URL("/internal/collections/draft", process.env.COLLECTIONS_AI_URL ?? "http://127.0.0.1:8000");
     let outcome = "upstream_error";
+    let promptTokens: number | null = null;
+    let completionTokens: number | null = null;
+    const tokens = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10_000_000 ? value : null;
     try {
       const response = await this.requestDraft(endpoint, { method: "POST", redirect: "error",
-        headers: { Authorization: `Bearer ${capability}` }, signal: AbortSignal.timeout(90_000) });
+        headers: { Authorization: "Bearer " + capability }, signal: AbortSignal.timeout(90_000) });
       outcome = response.ok ? "upstream_completed" : response.status === 409 ? "ineligible" : "upstream_error";
-      await response.body?.cancel();
+      if (response.ok) {
+        const payload = await response.json().catch(() => null);
+        promptTokens = tokens(payload?.usage?.promptTokens);
+        completionTokens = tokens(payload?.usage?.completionTokens);
+      } else await response.body?.cancel();
     } catch {
-      // Reconcile against the persisted draft even if the response was lost.
+      // The saved draft is authoritative if the provider response was interrupted.
     }
 
-    await this.db.transaction(async (tx) => {
-      const [run] = await tx.update(collectionRuns).set({ finishedAt: sql`clock_timestamp()` })
-        .where(and(eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.id, runId))).returning();
-      const [draft] = await tx.select({ id: reminderDrafts.id }).from(reminderDrafts).where(and(
-        eq(reminderDrafts.organizationId, organizationId), eq(reminderDrafts.runId, runId),
-      ));
-      await recordEvent(tx, { organizationId, actorId: run.actorId, resourceId: runId,
-        action: "collections.run_finished", metadata: { status: draft ? "drafted" : "failed", outcome } });
+    return this.db.transaction(async (tx) => {
+      const [run] = await tx.select().from(collectionRuns).where(and(eq(collectionRuns.organizationId, organizationId),
+        eq(collectionRuns.id, runId))).for("update");
+      const [draft] = await tx.select().from(reminderDrafts).where(and(eq(reminderDrafts.organizationId, organizationId),
+        eq(reminderDrafts.runId, runId))).limit(1);
+      const [review] = await tx.select({ id: auditEvents.id }).from(auditEvents).where(and(eq(auditEvents.organizationId, organizationId),
+        eq(auditEvents.resourceId, runId), eq(auditEvents.action, "collections.dispute_review_requested"))).limit(1);
+      if (review) outcome = "dispute_review";
+      if (draft && !draft.approvalRequestedAt && !await recoverDraftApproval(tx, run, draft)) outcome = "approval_ineligible";
+      await tx.update(collectionRuns).set({ finishedAt: sql`clock_timestamp()`, outcome, promptTokens, completionTokens })
+        .where(and(eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.id, runId)));
+      await recordEvent(tx, { organizationId, actorId: run.actorId, resourceId: runId, action: "collections.run_finished",
+        metadata: { status: draft ? "drafted" : review ? "review" : "failed", outcome,
+          ...(promptTokens === null ? {} : { promptTokens: String(promptTokens) }),
+          ...(completionTokens === null ? {} : { completionTokens: String(completionTokens) }) } });
+      return { status: draft ? "drafted" : review || outcome === "ineligible" ? "review" : "failed" } as const;
     });
-    return { runId };
   }
 
   status(headers: IncomingMessage["headers"], organizationId: string, runId: string) {
     return this.access.within(headers, organizationId, "owner_read", async (tx) => {
       const [run] = await runRows(tx).where(and(eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.id, runId)));
       if (!run) throw new NotFoundException("Collection run not found");
-      return { runId: run.id, invoiceId: run.invoiceId, draftId: run.draftId, status: run.status };
+      return { runId: run.id, invoiceId: run.invoiceId, draftId: run.draftId, status: run.status, outcome: run.outcome,
+          source: run.source, language: run.language, createdAt: run.createdAt,
+          promptTokens: run.promptTokens, completionTokens: run.completionTokens };
     });
   }
 
@@ -138,7 +167,7 @@ export class CollectionsService {
         if (!(error instanceof BadRequestException || error instanceof ConflictException)) throw error;
         await recordEvent(tx, { organizationId: run.organizationId, actorId: run.actorId, resourceId: run.id,
           action: "collections.tool_rejected", metadata: {
-            tool: tool === "get_receivables_context" || tool === "save_reminder_draft" ? tool : "unknown",
+            tool: managedTools.some((name) => name === tool) || ["get_receivables_context", "save_reminder_draft"].includes(tool) ? tool : "unknown",
             reason: error instanceof BadRequestException ? "invalid_arguments" : "draft_conflict",
           } });
         return { error };
@@ -150,48 +179,102 @@ export class CollectionsService {
 
   private async executeTool(tx: Transaction, run: typeof collectionRuns.$inferSelect, tool: string, args: unknown) {
     const { organizationId, invoiceId, actorId } = run;
-    const input = object(args, tool === "save_reminder_draft" ? ["subject", "body"] : []);
-    const invoice = await findInvoice(tx, organizationId, invoiceId, true);
-    const [customer] = await tx.select({ name: customers.name, email: customers.email,
-      archivedAt: customers.archivedAt, preference: customers.collectionPreference }).from(customers)
-      .where(and(eq(customers.organizationId, organizationId), eq(customers.id, invoice.customerId))).for("share");
-    const [activeDispute] = await tx.select({ id: disputes.id }).from(disputes).where(and(
-      eq(disputes.organizationId, organizationId), eq(disputes.invoiceId, invoiceId),
-      sql`${disputes.status} in ('open', 'in_review')`,
-    )).limit(1);
-    const eligibility = invoice.status !== "issued" ? "unissued" : invoice.balancePaise === 0n ? "paid" :
-      activeDispute ? "disputed" : customer.archivedAt || customer.preference === "paused" ? "collections_paused" :
-      customer.email ? "eligible" : "missing_recipient";
-
-    if (tool === "get_receivables_context") {
-      await recordEvent(tx, { organizationId, actorId, action: "collections.context_read", resourceId: run.id,
-        metadata: { invoiceId, eligibility } });
-      return { invoiceNumber: invoice.number, customerName: customer.name, dueDate: invoice.dueDate,
-        balancePaise: invoice.balancePaise.toString(), eligibility };
+    const legacy = run.source === "legacy";
+    if (!managedTools.some((name) => name === tool) && !(legacy && ["get_receivables_context", "save_reminder_draft"].includes(tool))) {
+      throw new BadRequestException("Unknown tool");
     }
+    if (tool !== "save_reminder_draft" && tool !== "create_reminder_draft") object(args, []);
+    // Approval and editor paths lock the draft before taking the invoice lock.
+    const [approvalDraft] = tool === "create_approval_request" ? await tx.select().from(reminderDrafts)
+      .where(and(eq(reminderDrafts.organizationId, organizationId), eq(reminderDrafts.runId, run.id))).for("update") : [];
+    const { invoice, customer, eligibility } = await assignedContext(tx, run);
+    const today = todayUtc();
+    const dueIn = daysBetween(today, invoice.dueDate);
+    const base = { invoiceNumber: invoice.number, customerName: customer.name, dueDate: invoice.dueDate,
+      balancePaise: String(invoice.balancePaise), eligibility };
+    const evidence = () => collectionRisk(tx, organizationId, invoice.customerId, today);
+    const promises = () => collectionPromises(tx, organizationId, invoice.customerId, today);
+    const priorDraft = async () => {
+      const [draft] = await tx.select().from(reminderDrafts).where(and(eq(reminderDrafts.organizationId, organizationId), eq(reminderDrafts.runId, run.id)));
+      return draft;
+    };
+    await recordEvent(tx, { organizationId, actorId, action: "collections.tool_called", resourceId: run.id,
+      metadata: { tool, invoiceId } });
 
-    if (tool !== "save_reminder_draft") throw new BadRequestException("Unknown tool");
-    const { subject, body } = reminderContent(input);
-    const [existing] = await tx.select().from(reminderDrafts).where(and(
-      eq(reminderDrafts.organizationId, organizationId), eq(reminderDrafts.runId, run.id),
-    ));
-    if (existing) {
-      const [initial] = existing.revision === 1 ? [existing] : await tx.select().from(reminderDraftHistory)
-        .where(and(eq(reminderDraftHistory.organizationId, organizationId), eq(reminderDraftHistory.draftId, existing.id),
-          eq(reminderDraftHistory.revision, 1)));
-      if (!initial || initial.subject !== subject || initial.body !== body) {
-        throw new ConflictException("Run already has a different draft");
+    switch (tool) {
+      case "get_receivables_context":
+        await recordEvent(tx, { organizationId, actorId, action: "collections.context_read", resourceId: run.id,
+          metadata: { invoiceId, eligibility } });
+        return base;
+      case "get_overdue_invoices":
+        return { items: invoice.status === "issued" && invoice.balancePaise > 0n && dueIn < 0
+          ? [{ invoiceNumber: invoice.number, daysOverdue: -dueIn, eligibility }] : [] };
+      case "get_invoice_details": {
+        if (eligibility !== "eligible") return { ...base, language: run.language, tone: null, duplicate: false };
+        const history = await evidence();
+        return { ...base, language: run.language, tone: collectionTone(dueIn, history.behavior), dueIn,
+          duplicate: await hasRecentDraft(tx, run, customer.email!, invoice.balancePaise) };
       }
-      await recordEvent(tx, { organizationId, actorId, action: "collections.draft_replayed", resourceId: run.id,
-        metadata: { draftId: existing.id } });
-      return { draftId: existing.id, revision: 1 };
+      case "get_customer_payment_history": {
+        const { behavior } = await evidence();
+        return { settled: behavior.settled, late: behavior.late };
+      }
+      case "get_customer_risk_assessment": {
+        const { version, result } = await evidence();
+        await recordEvent(tx, { organizationId, actorId, action: "collections.risk_read", resourceId: run.id,
+          metadata: { version, category: result.category } });
+        return { version, score: result.score, category: result.category, minimum: result.minimum, maximum: result.maximum };
+      }
+      case "get_communication_history": return communicationHistory(tx, organizationId, invoice.customerId);
+      case "get_payment_promises": return promises();
+      case "create_approval_request": {
+        if (eligibility === "disputed") return requestDisputeReview(tx, run);
+        const draft = approvalDraft;
+        if (!draft || eligibility !== "eligible" || draft.balanceAtDraft !== invoice.balancePaise || draft.recipient !== customer.email) {
+          throw new ConflictException("An eligible current draft is required");
+        }
+        return requestDraftApproval(tx, run, draft);
+      }
+      case "create_reminder_draft": {
+        if (eligibility !== "eligible" || !customer.email) throw new ConflictException("Invoice is ineligible for drafting");
+        const history = await evidence();
+        const plan = draftPlan(args, collectionTone(dueIn, history.behavior));
+        const rendered = renderReminder(run.language, plan, customer.name, invoice, today, (await promises()).nextOn);
+        const existing = await priorDraft();
+        if (existing) {
+          if (existing.subject !== rendered.subject || existing.body !== rendered.body || existing.recommendedOn !== rendered.recommendedOn ||
+            existing.balanceAtDraft !== invoice.balancePaise) throw new ConflictException("Run already has a different draft");
+          return { draftId: existing.id, revision: existing.revision, recommendedOn: existing.recommendedOn };
+        }
+        const recipient = parseCustomerInput({ email: customer.email }, "update").email!;
+        await preventDuplicateDraft(tx, run, recipient, invoice.balancePaise);
+        const [draft] = await tx.insert(reminderDrafts).values({ organizationId, runId: run.id, recipient, ...rendered, tone: plan.tone,
+          balanceAtDraft: invoice.balancePaise }).returning({ draftId: reminderDrafts.id, revision: reminderDrafts.revision,
+          recommendedOn: reminderDrafts.recommendedOn });
+        await recordEvent(tx, { organizationId, actorId, action: "collections.draft_saved", resourceId: draft.draftId,
+          metadata: { invoiceId, runId: run.id, language: run.language, tone: plan.tone, recommendedOn: rendered.recommendedOn } });
+        return draft;
+      }
+      default: {
+        const { subject, body } = reminderContent(object(args, ["subject", "body"]));
+        const existing = await priorDraft();
+        if (existing) {
+          const [initial] = existing.revision === 1 ? [existing] : await tx.select().from(reminderDraftHistory)
+            .where(and(eq(reminderDraftHistory.organizationId, organizationId), eq(reminderDraftHistory.draftId, existing.id),
+              eq(reminderDraftHistory.revision, 1)));
+          if (!initial || initial.subject !== subject || initial.body !== body) {
+            throw new ConflictException("Run already has a different draft");
+          }
+          return { draftId: existing.id, revision: 1 };
+        }
+        if (eligibility !== "eligible" || !customer.email) throw new ConflictException("Invoice is ineligible for drafting");
+        const recipient = parseCustomerInput({ email: customer.email }, "update").email!;
+        const [draft] = await tx.insert(reminderDrafts).values({ organizationId, runId: run.id, recipient, subject, body })
+          .returning({ draftId: reminderDrafts.id, revision: reminderDrafts.revision });
+        await recordEvent(tx, { organizationId, actorId, action: "collections.draft_saved", resourceId: draft.draftId,
+          metadata: { invoiceId, runId: run.id } });
+        return draft;
+      }
     }
-    if (eligibility !== "eligible" || !customer.email) throw new ConflictException("Invoice is ineligible for drafting");
-    const recipient = parseCustomerInput({ email: customer.email }, "update").email!;
-    const [draft] = await tx.insert(reminderDrafts).values({ organizationId, runId: run.id, recipient, subject, body })
-      .returning({ draftId: reminderDrafts.id, revision: reminderDrafts.revision });
-    await recordEvent(tx, { organizationId, actorId, action: "collections.draft_saved", resourceId: draft.draftId,
-      metadata: { invoiceId, runId: run.id } });
-    return draft;
   }
 }

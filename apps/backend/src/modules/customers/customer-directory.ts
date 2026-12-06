@@ -47,11 +47,11 @@ export async function customerDirectory(tx: Transaction, org: string, filters: F
       where i.status='issued' and i.balance_paise > 0
       group by i.customer_id
     ), received as (
-      select i.customer_id, max(p.received_on) as last_payment
-      from payflow.invoices i join base c on c.id=i.customer_id and c.organization_id=i.organization_id
-      join payflow.payment_allocations a on a.organization_id=i.organization_id and a.invoice_id=i.id
-      join payflow.payments p on p.organization_id=a.organization_id and p.id=a.payment_id
-      group by i.customer_id
+      select p.customer_id, max(p.received_on) as last_payment
+      from payflow.payments p join base c on c.id=p.customer_id and c.organization_id=p.organization_id
+      where not exists(select 1 from payflow.payment_actions r where r.organization_id=p.organization_id
+        and r.payment_id=p.id and r.kind='reverse')
+      group by p.customer_id
     ), directory as (
       select c.id,c.name,c.email,c.phone,c.gstin,c.company_name as "companyName",
         c.contact_person as "contactPerson",c.billing_address as "billingAddress",

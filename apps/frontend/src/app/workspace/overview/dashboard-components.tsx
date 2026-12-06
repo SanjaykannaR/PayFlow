@@ -12,7 +12,7 @@ const definitions = [
   { key: "overdue", label: "Total overdue", icon: CircleAlert, view: "overdue", unit: "money",
     description: "Outstanding balances due before the closing date." },
   { key: "collected", label: "Total collected", icon: Wallet, view: "collected", unit: "money",
-    description: "Payments received during the range, counted once per transaction." },
+    description: "Receipts less payment reversals recorded during the range." },
   { key: "disputed", label: "Disputed amount", icon: Scale, view: "disputed", unit: "money",
     description: "Outstanding balances with an active dispute. These balances can also be overdue." },
   { key: "dueSoon", label: "Due within 7 days", icon: CalendarDays, view: "due-soon", unit: "money",
@@ -90,11 +90,12 @@ export function Empty({ children }: { children: ReactNode }) {
 
 const scale = (value: string, max: bigint) => max ? Number(BigInt(value) * BigInt(10_000) / max) / 100 : 0;
 const largest = (amounts: string[]) => amounts.reduce((max, amount) => BigInt(amount) > max ? BigInt(amount) : max, BigInt(0));
+const magnitude = (amount: string) => amount.startsWith("-") ? amount.slice(1) : amount;
 
 export function DashboardCharts({ report }: { report: OverviewReport }) {
   const { period, forecast, aging, trends, risk } = report;
   const forecastMax = largest(forecast.windows.map((point) => point.amountPaise));
-  const trendMax = largest(trends.flatMap(({ issuedPaise, collectedPaise }) => [issuedPaise, collectedPaise]));
+  const trendMax = largest(trends.flatMap(({ issuedPaise, collectedPaise }) => [issuedPaise, magnitude(collectedPaise)]));
   const riskTotal = risk.reduce((sum, item) => sum + item.count, 0);
   return <>
     <div className={styles.split}>
@@ -107,7 +108,7 @@ export function DashboardCharts({ report }: { report: OverviewReport }) {
               <div>{([["issued", "Invoiced", issuedPaise], ["received", "Collected", collectedPaise]] as const).map(([key, label, amount]) =>
                 <Link href={detailHref(period, `${key}:${month}`)} key={key} className={styles.trendBar} data-series={key}
                   aria-label={`${label} ${monthFormat.format(new Date(`${month}-01T00:00:00Z`))}, ${rupees(amount)}`}>
-                  <span className={styles.track} aria-hidden="true"><span style={{ width: `${scale(amount, trendMax)}%` }} /></span>
+                  <span className={styles.track} aria-hidden="true"><span style={{ width: `${scale(magnitude(amount), trendMax)}%` }} /></span>
                   <strong>{rupees(amount)}</strong>
                 </Link>)}</div>
             </li>

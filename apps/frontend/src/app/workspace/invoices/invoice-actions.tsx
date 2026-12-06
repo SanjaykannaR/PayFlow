@@ -5,7 +5,9 @@ import { ArrowDownRight, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import type { Customer } from "../customers/customer-manager";
+import { paymentMethods } from "../payments/payment-data";
 import { displayDate, parseRupees, rupeeInput, rupees, statusLabel, type Dispute, type Invoice, type Payment } from "./receivables";
+import { NewRequest } from "../approvals/approval-controls";
 import { ExtractionBox, multipartInvoice, type ExtractionReview } from "./invoice-intake";
 import { InvoiceStatusPills } from "./invoice-status-pills";
 import styles from "./invoice-workspace.module.css";
@@ -26,6 +28,7 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
   const [rows, setRows] = useState(() => Array.from({ length: initialLines }, (_, index) => index));
   const nextRow = useRef(initialLines);
   const paymentKey = useRef<{ payload: string; key: string } | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<keyof typeof paymentMethods>("other");
   const suggestedDue = useRef("");
   const invoicePath = invoice ? `/invoices/${invoice.id}` : "/invoices";
   const outstanding = invoice?.status === "issued" && invoice.balancePaise !== "0";
@@ -124,7 +127,9 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
     let amountPaise;
     try { amountPaise = parseRupees(fields.get("amount")); }
     catch (cause) { setError((cause as Error).message); return; }
-    const body = { amountPaise, receivedOn: fields.get("receivedOn"),
+    const transactionReference = String(fields.get("transactionReference") ?? "").trim();
+    const body = { amountPaise, receivedOn: fields.get("receivedOn"), customerId: invoice.customerId, method: paymentMethod,
+      ...(transactionReference ? { transactionReference } : {}),
       allocations: [{ invoiceId: invoice.id, amountPaise }] };
     const payload = JSON.stringify(body);
     if (paymentKey.current?.payload !== payload) paymentKey.current = { payload, key: crypto.randomUUID() };
@@ -132,6 +137,7 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
     if (result) {
       paymentKey.current = null;
       form.reset();
+      setPaymentMethod("other");
       router.refresh();
     }
   }
@@ -267,17 +273,23 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
         <section className={styles.detailSection}>
           <h3>Payment allocation history</h3>
           {payments.length ? <ul className="grid gap-2">
-            {payments.map((payment) => <li key={payment.id}>{displayDate(payment.receivedOn)} · {rupees(payment.allocatedPaise ?? payment.amountPaise)} allocated
+            {payments.map((payment) => <li key={payment.id}><Link href={`/workspace/payments/${payment.id}`}>{displayDate(payment.receivedOn)}</Link>
+              {" · "}{rupees(payment.allocatedPaise ?? payment.amountPaise)} {payment.status === "reversed" ? "reversed" : "allocated"}
               {payment.allocatedPaise && payment.allocatedPaise !== payment.amountPaise && ` · ${rupees(payment.amountPaise)} receipt total`}</li>)}
           </ul> : <p className="text-muted">No payments recorded for this invoice.</p>}
           {paymentNext && <Link href={paymentNext} className="text-blue-800 underline">Next payments</Link>}
           {editable && outstanding && <form id="record-payment" className={styles.actionForm} onSubmit={recordPayment}>
-            <label>Received on<input name="receivedOn" type="date" required /></label>
+            <label>Received on<input name="receivedOn" type="date" max={today} required /></label>
             <label>Amount (₹)<input name="amount" inputMode="decimal" required /></label>
+            <label>Payment method<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}>
+              {Object.entries(paymentMethods).map(([method, label]) => <option key={method} value={method}>{label}</option>)}
+            </select></label>
+            <label>Transaction reference<input name="transactionReference" maxLength={160}
+              required={paymentMethod !== "cash" && paymentMethod !== "other"} /></label>
             <button className="primary" disabled={pending}>Record payment</button>
           </form>}
         </section>
-        <section className={styles.detailSection}>
+        <section className={styles.detailSection} id="disputes">
           <h3>Disputes</h3>
           {disputes.length ? <ul className="grid gap-2">
             {disputes.map((item) => <li key={item.id}>
@@ -290,6 +302,8 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
             <button className="secondary justify-self-start" disabled={pending}>Open dispute</button>
           </form>}
           {dispute && <div className="grid gap-3 rounded-md border border-slate-200 p-4">
+            {editable && outstanding && (dispute.status === "open" || dispute.status === "in_review") &&
+              <NewRequest endpoint={prefix + "/approval-requests"} resourceId={dispute.id} type="dispute_escalation" />}
             <h4 className="font-semibold">Dispute history · {statusLabel[dispute.status]}</h4>
             <ol className="grid gap-2">
               {dispute.history.map((entry) => <li key={entry.sequence}>

@@ -9,7 +9,7 @@ export type InvoiceFact = {
   issuedOn: string; totalPaise: string; paid: string; previousPaid: string;
   latestReceipt: string | null; previousReceipt: string | null;
   disputed: boolean; previouslyDisputed: boolean;
-  credit?: string; previousCredit?: string; closedOn?: string | null; status?: string;
+  credit?: string; previousCredit?: string; writeOff?: string; previousWriteOff?: string; closedOn?: string | null; status?: string;
 };
 
 export type FinancialTransaction = {
@@ -21,13 +21,14 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
   const result = await tx.execute<InvoiceFact>(sql`
     with receipts as (
       select a.invoice_id,
-        sum(a.amount_paise) as paid,
-        coalesce(sum(a.amount_paise) filter (where p.received_on <= ${previousEnd}), 0) as previous_paid,
-        max(p.received_on) as latest_receipt,
-        max(p.received_on) filter (where p.received_on <= ${previousEnd}) as previous_receipt
-      from payflow.payment_allocations a
-      join payflow.payments p on p.organization_id = a.organization_id and p.id = a.payment_id
-      where a.organization_id = ${org} and p.received_on <= ${end}
+        coalesce(sum(a.amount_paise) filter (where a.reversed_on is null or a.reversed_on > ${end}),0) as paid,
+        coalesce(sum(a.amount_paise) filter (where a.applied_on <= ${previousEnd}
+          and (a.reversed_on is null or a.reversed_on > ${previousEnd})),0) as previous_paid,
+        max(a.applied_on) filter (where a.reversed_on is null or a.reversed_on > ${end}) as latest_receipt,
+        max(a.applied_on) filter (where a.applied_on <= ${previousEnd}
+          and (a.reversed_on is null or a.reversed_on > ${previousEnd})) as previous_receipt
+      from payflow.payment_allocation_ledger a
+      where a.organization_id = ${org} and a.applied_on <= ${end}
       group by a.invoice_id
     ), credits as (
       select invoice_id, sum(amount_paise) as credit,
@@ -35,6 +36,11 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
       from payflow.invoice_credits where organization_id=${org}
         and created_at < ((${end}::date + 1)::timestamp at time zone 'UTC')
       group by invoice_id
+    ), write_offs as (
+      select resource_id as invoice_id,sum((metadata->>'amountPaise')::numeric) as total,
+        sum((metadata->>'amountPaise')::numeric) filter (where created_at < ((${previousEnd}::date + 1)::timestamp at time zone 'UTC')) as previous_total
+      from payflow.audit_events where organization_id=${org} and action='invoice.written_off'
+        and created_at < ((${end}::date + 1)::timestamp at time zone 'UTC') group by resource_id
     ), dispute_flags as (
       select d.invoice_id,
         bool_or(current_state.to_status in ('open','in_review')) as disputed,
@@ -61,11 +67,13 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
       r.latest_receipt::text as "latestReceipt", r.previous_receipt::text as "previousReceipt",
       coalesce(d.disputed, false) as disputed, coalesce(d.previously_disputed, false) as "previouslyDisputed",
       coalesce(cr.credit,0)::text as credit, coalesce(cr.previous_credit,0)::text as "previousCredit",
+      coalesce(w.total,0)::text as "writeOff",coalesce(w.previous_total,0)::text as "previousWriteOff",
       (i.closed_at at time zone 'UTC')::date::text as "closedOn",i.status
     from payflow.invoices i
     join payflow.customers c on c.organization_id = i.organization_id and c.id = i.customer_id
     left join receipts r on r.invoice_id = i.id
     left join credits cr on cr.invoice_id = i.id
+    left join write_offs w on w.invoice_id = i.id
     left join dispute_flags d on d.invoice_id = i.id
     where i.organization_id = ${org} and i.issued_at is not null
       and i.issued_at < ((${end}::date + 1)::timestamp at time zone 'UTC')
@@ -75,11 +83,11 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
 
 export async function paymentRollup(tx: Transaction, org: string, period: Period, previous: Period) {
   const { rows } = await tx.execute<{ month: string; current: string; previous: string }>(sql`
-    select to_char(p.received_on, 'YYYY-MM') as month,
-      coalesce(sum(p.amount_paise) filter (where p.received_on >= ${period.from}), 0)::text as current,
-      coalesce(sum(p.amount_paise) filter (where p.received_on <= ${previous.to}), 0)::text as previous
-    from payflow.payments p
-    where p.organization_id = ${org} and p.received_on between ${previous.from} and ${period.to}
+    select to_char(p.event_on, 'YYYY-MM') as month,
+      coalesce(sum(p.amount_paise) filter (where p.event_on >= ${period.from}), 0)::text as current,
+      coalesce(sum(p.amount_paise) filter (where p.event_on <= ${previous.to}), 0)::text as previous
+    from payflow.payment_cash_events p
+    where p.organization_id = ${org} and p.event_on between ${previous.from} and ${period.to}
     group by 1 order by 1
   `);
   return rows;
@@ -87,27 +95,29 @@ export async function paymentRollup(tx: Transaction, org: string, period: Period
 
 function paymentRows(org: string, period: Period, month?: string) {
   return sql`
-    select p.id, linked.id as "invoiceId", p.received_on::text as date, 'Payment received' as label,
-      linked.customer, p.amount_paise::text as "amountPaise", 'payment' as type
-    from payflow.payments p
+    select case when p.reversal then p.id::text || '-reversal' else p.id::text end as id,
+      linked.id as "invoiceId", p.event_on::text as date,
+      case when p.reversal then 'Payment reversed' else 'Payment received' end as label,
+      c.name as customer, p.amount_paise::text as "amountPaise", 'payment' as type
+    from payflow.payment_cash_events p
+    join payflow.customers c on c.organization_id=p.organization_id and c.id=p.customer_id
     left join lateral (
-      select i.id, c.name as customer
+      select i.id
       from payflow.payment_allocations a
       join payflow.invoices i on i.organization_id = a.organization_id and i.id = a.invoice_id
-      join payflow.customers c on c.organization_id = i.organization_id and c.id = i.customer_id
       where a.organization_id = p.organization_id and a.payment_id = p.id
       order by i.id limit 1
     ) linked on true
-    where p.organization_id = ${org} and p.received_on between ${period.from} and ${period.to}
-      ${month ? sql`and to_char(p.received_on, 'YYYY-MM') = ${month}` : sql``}
+    where p.organization_id = ${org} and p.event_on between ${period.from} and ${period.to}
+      ${month ? sql`and to_char(p.event_on, 'YYYY-MM') = ${month}` : sql``}
   `;
 }
 
 export async function paymentDetail(tx: Transaction, org: string, period: Period, page: number, month?: string) {
   const total = await tx.execute<{ count: string }>(sql`
-    select count(*)::text as count from payflow.payments p
-    where p.organization_id = ${org} and p.received_on between ${period.from} and ${period.to}
-      ${month ? sql`and to_char(p.received_on, 'YYYY-MM') = ${month}` : sql``}
+    select count(*)::text as count from payflow.payment_cash_events p
+    where p.organization_id = ${org} and p.event_on between ${period.from} and ${period.to}
+      ${month ? sql`and to_char(p.event_on, 'YYYY-MM') = ${month}` : sql``}
   `);
   const result = await tx.execute<FinancialTransaction>(sql`
     ${paymentRows(org, period, month)}
@@ -120,7 +130,7 @@ export async function recentTransactions(tx: Transaction, org: string, period: P
   const result = await tx.execute<FinancialTransaction>(sql`
     ${paymentRows(org, period)}
     union all
-    select i.id, i.id, (i.issued_at at time zone 'UTC')::date::text, i.number, c.name,
+    select i.id::text, i.id, (i.issued_at at time zone 'UTC')::date::text, i.number, c.name,
       i.total_paise::text, 'invoice'
     from payflow.invoices i
     join payflow.customers c on c.organization_id = i.organization_id and c.id = i.customer_id

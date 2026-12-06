@@ -4,6 +4,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { Pool } from "pg";
+import { authorizeFixture, createApprovalReviewer, removeApprovalAccount } from "./approval-fixture.mjs";
+import { ApprovalService } from "../dist/modules/approvals/approval-service.js";
 import { invoiceInput, taxComponents } from "../dist/modules/invoices/invoice-input.js";
 import { paymentInput } from "../dist/modules/payments/payment-input.js";
 import { canTransition } from "../dist/modules/disputes/disputes.service.js";
@@ -28,6 +30,7 @@ async function fixture(run) {
   const suffix = randomUUID();
   const email = `receivables-${suffix}@example.test`;
   const slugs = [`first-${suffix}`, `second-${suffix}`];
+  let reviewer;
   try {
     const registration = await call("/api/auth/sign-up/email", 200, {
       method: "POST", body: { email, name: "Test Receivables Owner", password: `Test-${suffix}` },
@@ -47,15 +50,17 @@ async function fixture(run) {
     })).json();
     const firstCustomer = await customer(prefix);
     const otherCustomer = await customer(otherPrefix);
-    await run({ pool, cookie, prefix, otherPrefix, firstCustomer, otherCustomer });
+    const getReviewer = async () => reviewer ??= await createApprovalReviewer(pool, first.id);
+    await run({ pool, cookie, prefix, otherPrefix, firstCustomer, otherCustomer, getReviewer });
   } finally {
     try {
-      for (const table of ["audit_events", "reminder_delivery_attempts", "reminder_deliveries", "reminder_approvals", "reminder_draft_history", "reminder_drafts", "collection_runs", "dispute_history", "disputes", "payment_allocations", "payments",
+      for (const table of ["audit_events", "reminder_delivery_attempts", "reminder_deliveries", "reminder_approvals", "reminder_draft_history", "reminder_drafts", "collection_runs", "dispute_history", "disputes", "payment_evidence", "payment_actions", "payment_allocations", "payments",
         "invoice_items", "invoices", "customers"]) {
         await pool.query(`DELETE FROM payflow.${table} WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))`, [slugs]);
       }
       await pool.query("DELETE FROM payflow.organizations WHERE slug = ANY($1)", [slugs]);
       await pool.query('DELETE FROM payflow."user" WHERE email = $1', [email]);
+      await removeApprovalAccount(pool, reviewer);
     } finally {
       await pool.end();
     }
@@ -485,6 +490,8 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
     assert.equal(status.status, "drafted");
     assert.equal(status.invoiceId, invoiceId);
     assert.ok(status.draftId);
+    assert.equal(typeof status.promptTokens, "number");
+    assert.equal(typeof status.completionTokens, "number");
     const orgId = prefix.split("/").at(-1);
     const { rows } = await pool.query(`SELECT id, recipient, subject, body, revision FROM payflow.reminder_drafts
       WHERE organization_id = $1 AND run_id = $2`, [orgId, runId]);
@@ -494,6 +501,11 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
     assert.equal(rows[0].revision, 1);
     assert.ok(rows[0].subject.trim());
     assert.ok(rows[0].body.trim());
+    const requested = await (await call(`${prefix}/reminder-drafts/${status.draftId}`, 200, { cookie })).json();
+    assert.ok(requested.approvalRequestedAt);
+    const generated = await (await call(`${prefix}/collection-runs/${runId}/history?limit=100`, 200, { cookie })).json();
+    assert.ok(generated.items.some((event) => event.action === "collections.risk_read"));
+    assert.ok(generated.items.some((event) => event.action === "collections.approval_requested"));
     const replay = await (await call(`${prefix}/collection-runs`, 202, submission)).json();
     assert.equal(replay.runId, runId);
 
@@ -519,32 +531,25 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
       await page.setViewportSize({ width: 390, height: 844 });
       const workspace = `/workspace/invoices?invoice=${invoiceId}`;
       await page.goto(workspace);
-      const review = page.getByRole("form", { name: "Review reminder draft" });
-      await review.getByText(recipient, { exact: false }).waitFor();
+      await page.getByText(recipient, { exact: false }).first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         "The mobile invoice page must fit its viewport");
-      assert.equal(await review.getByRole("button", { name: "Queue approved email" }).count(), 0);
+      await page.getByRole("link", { name: "Open approval request" }).click();
+      const approvalPath = `${prefix}/approval-requests/${requested.approvalRequestId}`;
+      await page.getByLabel("Decision").selectOption("approve");
       const [approved] = await Promise.all([
-        page.waitForResponse((response) => new URL(response.url()).pathname === `${prefix}/reminder-drafts/${status.draftId}/approve`),
-        review.getByRole("button", { name: "Approve revision" }).click(),
+        page.waitForResponse((response) => new URL(response.url()).pathname === approvalPath + "/decision"),
+        page.getByRole("button", { name: "Approve and queue" }).click(),
       ]);
       assert.equal(approved.status(), 200);
-      assert.equal((await approved.json()).revision, 1);
-      assert.equal((await inbox()).length, 0, "Approval should not send mail");
-      const [queued] = await Promise.all([
-        page.waitForResponse((response) => new URL(response.url()).pathname === `${prefix}/reminder-drafts/${status.draftId}/send`),
-        review.getByRole("button", { name: "Queue approved email" }).click(),
-      ]);
-      assert.equal(queued.status(), 202);
-      const { deliveryId } = await queued.json();
-      const deliveryPath = `${prefix}/reminder-deliveries/${deliveryId}`;
-      let delivery;
-      for (let attempt = 0; attempt < 40; attempt++) {
-        delivery = await (await call(deliveryPath, 200, { cookie })).json();
-        if (!["queued", "sending"].includes(delivery.status)) break;
+      assert.equal((await approved.json()).status, "approved");
+      let approval;
+      for (let attempt = 0; attempt < 64; attempt++) {
+        approval = await (await call(approvalPath, 200, { cookie })).json();
+        if (!["approved", "executing"].includes(approval.status)) break;
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      assert.equal(delivery.status, "sent");
+      assert.equal(approval.status, "executed", approval.outcome);
       const messages = await inbox();
       assert.equal(messages.length, 1);
       assert.equal(messages[0].Subject, rows[0].subject);
@@ -553,7 +558,7 @@ test("live Groq release demo issues an invoice, records a partial payment, and d
       const normalizeMailBody = (value) => value.replace(/\r\n/g, "\n").trim();
       assert.equal(normalizeMailBody((await message.json()).Text), normalizeMailBody(rows[0].body));
       await page.reload();
-      await review.getByText("Delivery sent", { exact: true }).waitFor();
+      await page.getByText("Email accepted for delivery", { exact: true }).first().waitFor();
     } finally { await browser.close(); }
   });
 });
@@ -702,6 +707,224 @@ test("payment input canonicalizes allocation order and rejects invalid allocatio
   assert.throws(() => paymentInput({ ...body, amountPaise: "301" }, key), { status: 400 });
   assert.throws(() => paymentInput({ ...body, allocations: [allocations[0], allocations[0]] }, key), { status: 400 });
   assert.throws(() => paymentInput(body, undefined), { status: 400 });
+});
+
+test("payments register, apply credit, preserve corrections, and invalidate settled reminders", async () => {
+  await fixture(async ({ pool, cookie, prefix, otherPrefix, firstCustomer, otherCustomer, getReviewer }) => {
+    const org = prefix.split("/").at(-1);
+    const date = new Date().toISOString().slice(0, 10);
+    const endpoint = prefix + "/payments";
+    const bill = await createInvoice(prefix, cookie, firstCustomer.id, "CREDIT-1");
+    const second = await createInvoice(prefix, cookie, firstCustomer.id, "CREDIT-2");
+    const foreign = await createInvoice(otherPrefix, cookie, otherCustomer.id, "FOREIGN");
+    const invoice = async (id) => (await call(prefix + "/invoices/" + id, 200, { cookie })).json();
+    const dashboard = async () => (await call(endpoint + "/dashboard", 200, { cookie })).json();
+    const submit = (path, body, status, key = randomUUID(), base = origin) =>
+      call(path, status, { method: "POST", cookie, body, base, headers: { "Idempotency-Key": key } });
+    const allocation = (invoiceId, amountPaise) => ({ invoiceId, amountPaise });
+    const draftId = randomUUID();
+    const runId = randomUUID();
+    const recipient = "payments-reminder@example.test";
+    await call(prefix + "/customers/" + firstCustomer.id, 200, { method: "PATCH", cookie, body: { email: recipient } });
+    await pool.query(`insert into payflow.collection_runs
+      (organization_id,id,invoice_id,actor_id,capability_hash,expires_at,finished_at)
+      select $1,$2,$3,"userId",$4,now(),now() from payflow.member where "organizationId"=$1`,
+    [org, runId, bill, randomBytes(32).toString("hex")]);
+    await pool.query(`insert into payflow.reminder_drafts (organization_id,id,run_id,recipient,subject,body)
+      values ($1,$2,$3,$4,'Synthetic reminder','Synthetic invoice reminder')`, [org, draftId, runId, recipient]);
+    const reminder = prefix + "/reminder-drafts/" + draftId;
+    const { approvalId } = await (await submit(reminder + "/approve", { revision: 1 }, 200)).json();
+
+    const record = { customerId: firstCustomer.id, receivedOn: date, amountPaise: "40003", method: "upi",
+      transactionReference: "UTR-Credit-982", allocations: [allocation(second, "1000"), allocation(bill, "10000")] };
+    await submit(endpoint + "/record", { ...record, transactionReference: "" }, 400);
+    await submit(endpoint + "/record", { ...record, allocations: [allocation(foreign, "1")] }, 404);
+    const recordKey = randomUUID();
+    const [original, replay] = await Promise.all([
+      submit(endpoint + "/record", record, 201, recordKey).then((res) => res.json()),
+      submit(endpoint + "/record", { ...record, allocations: record.allocations.toReversed() }, 201, recordKey).then((res) => res.json()),
+    ]);
+    assert.equal(original.id, replay.id);
+    const detail = endpoint + "/" + original.id;
+    assert.equal(original.status, "partially_allocated");
+    assert.equal(original.unallocatedPaise, "29003");
+    assert.equal(original.recordedBy, "Test Receivables Owner");
+    assert.equal((await invoice(bill)).balancePaise, "20003");
+    await submit(endpoint + "/record", { ...record, transactionReference: "utr-credit-982" }, 409);
+    await submit(endpoint + "/record", { ...record, amountPaise: "40004" }, 409, recordKey);
+    await call(otherPrefix + "/payments/" + original.id, 404, { cookie });
+    await call(detail, 401);
+    const summary = await dashboard();
+    assert.equal(summary.totalPaise, "40003");
+    assert.equal(summary.thisMonthPaise, "40003");
+    assert.equal(summary.partialInvoices, 2);
+    assert.deepEqual(summary.methods, [{ method: "upi", amountPaise: "40003", count: 1 }]);
+    assert.equal(summary.months.length, 12);
+    assert.equal(summary.months.at(-1).amountPaise, "40003");
+
+    const applyKey = randomUUID();
+    const apply = { allocations: [allocation(bill, "20003")] };
+    const [applied, appliedReplay] = await Promise.all([
+      submit(detail + "/allocate", apply, 200, applyKey).then((res) => res.json()),
+      submit(detail + "/allocate", apply, 200, applyKey).then((res) => res.json()),
+    ]);
+    assert.equal(applied.unallocatedPaise, "9000");
+    assert.equal(appliedReplay.allocations.length, 3);
+    assert.equal((await invoice(bill)).balancePaise, "0");
+    assert.equal((await (await call(reminder, 200, { cookie })).json()).status, "settled");
+    await submit(reminder + "/send", { approvalId }, 409);
+    const competing = { allocations: [allocation(second, "9000")] };
+    const race = await Promise.all([submit(detail + "/allocate", competing), submit(detail + "/allocate", competing)]);
+    assert.deepEqual(race.map((item) => item.status).sort(), [200, 409]);
+    assert.equal((await invoice(second)).balancePaise, "20003");
+
+    const additional = await (await submit(endpoint + "/record", {
+      customerId: firstCustomer.id, receivedOn: date, amountPaise: "99", method: "cash",
+    }, 201)).json();
+    assert.equal(additional.status, "unallocated");
+    assert.equal((await dashboard()).unallocatedPaise, "99");
+    const filtered = await (await call(endpoint + "?method=upi&q=CREDIT-1&status=allocated&sort=amount_desc", 200, { cookie })).json();
+    assert.deepEqual(filtered.items.map((item) => item.id), [original.id]);
+    const firstPage = await (await call(endpoint + "?limit=1&sort=amount_desc", 200, { cookie })).json();
+    const nextPage = await (await call(endpoint + "?limit=1&sort=amount_desc&after=" + firstPage.nextCursor, 200, { cookie })).json();
+    assert.equal(firstPage.items[0].id, original.id);
+    assert.equal(nextPage.items[0].id, additional.id);
+    assert.match(await (await call(endpoint + "/export?method=upi", 200, { cookie })).text(), /UTR-Credit-982/);
+    assert.equal(Buffer.from(await (await call(detail + "/receipt", 200, { cookie })).arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+
+    const evidence = new FormData();
+    const pdf = new Blob(["%PDF-1.7\nSynthetic evidence"], { type: "application/pdf" });
+    evidence.set("file", pdf, "synthetic.pdf");
+    const upload = () => fetch(new URL(detail + "/evidence", origin), { method: "POST",
+      headers: { Cookie: cookie, Origin: origin }, body: evidence });
+    const file = await upload();
+    assert.equal(file.status, 201);
+    const { id: evidenceId } = await file.json();
+    assert.equal((await (await upload()).json()).id, evidenceId);
+    assert.equal(await (await call(detail + "/evidence/" + evidenceId, 200, { cookie })).text(), await pdf.text());
+    await call(otherPrefix + "/payments/" + original.id + "/evidence/" + evidenceId, 404, { cookie });
+
+    await submit(detail + "/reverse", { reason: " " }, 400);
+    await pool.query('update payflow.member set role=\'member\' where "organizationId"=$1', [org]);
+    await call(detail, 200, { cookie });
+    await submit(detail + "/reverse", { reason: "Invalid bank credit" }, 403);
+    await submit(detail + "/allocate", competing, 403);
+    await submit(endpoint + "/record", { ...record, method: "other" }, 403);
+    await pool.query('update payflow.member set role=\'owner\' where "organizationId"=$1', [org]);
+    await submit(prefix + "/invoices/" + second + "/close", { status: "written_off", reason: "Prior invoice adjustment" }, 200);
+    const reverse = { reason: "Bank returned the payment" };
+    const reversalKey = randomUUID();
+    const results = await Promise.all([
+      submit(detail + "/reverse", reverse, 202, reversalKey).then((res) => res.json()),
+      submit(detail + "/reverse", reverse, 202, reversalKey).then((res) => res.json()),
+    ]);
+    assert.equal(results[0].approvalRequestId, results[1].approvalRequestId);
+    const reviewer = await getReviewer();
+    assert.equal((await authorizeFixture(pool, prefix, results[0].approvalRequestId, reviewer)).status, "executed");
+    const reversed = await (await call(detail, 200, { cookie })).json();
+    assert.equal(reversed.status, "reversed");
+    assert.equal(reversed.reversal.reason, reverse.reason);
+    assert.equal(reversed.allocations.length, 4);
+    assert.equal(reversed.appliedPaise, "0");
+    await submit(detail + "/reverse", { reason: "Different reason" }, 409, reversalKey);
+    await submit(detail + "/reverse", reverse, 409);
+    await submit(detail + "/allocate", competing, 409);
+    assert.equal((await invoice(bill)).balancePaise, "30003");
+    assert.equal((await invoice(bill)).paidPaise, "0");
+    const reopened = await invoice(second);
+    assert.equal(reopened.status, "issued");
+    assert.equal(reopened.writeOffPaise, "20003");
+    assert.equal(reopened.balancePaise, "10000");
+    assert.equal((await dashboard()).totalPaise, "99");
+    const overview = await (await call(prefix + "/analytics/overview", 200, { cookie })).json();
+    assert.equal(overview.metrics.collected, "99");
+    assert.equal(overview.metrics.outstanding.amountPaise, "40003");
+    await submit(reminder + "/send", { approvalId }, 409);
+    await submit(reminder + "/approve", { revision: 1 }, 409);
+    const audit = await pool.query("select action from payflow.audit_events where organization_id=$1 and resource_id=$2", [org, original.id]);
+    assert.deepEqual(audit.rows.map((row) => row.action).sort(),
+      ["payment.allocated", "payment.allocated", "payment.evidence_added", "payment.recorded", "payment.reversed"]);
+
+    const yesterday = new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+    const correcting = await (await submit(endpoint + "/record", { customerId: firstCustomer.id, receivedOn: yesterday,
+      amountPaise: "100", method: "cash" }, 201)).json();
+    const correction = await (await submit(endpoint + "/" + correcting.id + "/reverse", reverse, 202)).json();
+    assert.equal((await authorizeFixture(pool, prefix, correction.approvalRequestId, reviewer)).status, "executed");
+    const collections = async (day) => (await (await call(prefix + "/analytics/overview?from=" + day + "&to=" + day,
+      200, { cookie })).json()).metrics.collected;
+    assert.equal(await collections(yesterday), "100");
+    assert.equal(await collections(date), "-1");
+  });
+});
+
+test("Payments workspace records, allocates, and reverses credit in Chromium", {
+  skip: !process.env.TEST_FRONTEND_URL || process.env.PAYFLOW_TEST_PAYMENTS_BROWSER !== "1",
+}, async () => {
+  await fixture(async ({ pool, cookie, prefix, firstCustomer, getReviewer }) => {
+    const frontend = process.env.TEST_FRONTEND_URL;
+    const invoiceId = await createInvoice(prefix, cookie, firstCustomer.id, "BROWSER-PAY-1");
+    await call("/api/auth/organization/set-active", 200, { method: "POST", cookie,
+      body: { organizationId: prefix.split("/").at(-1) } });
+    const browser = await launchChromium();
+    try {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const separator = cookie.indexOf("=");
+      await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: frontend, httpOnly: true }]);
+      const page = await context.newPage();
+      await page.clock.install();
+      await page.goto(frontend + "/workspace/payments");
+      await page.getByText("Record payment", { exact: true }).click();
+      await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption(firstCustomer.id);
+      await page.getByLabel("Amount (₹)", { exact: true }).fill("300.03");
+      await page.getByRole("combobox", { name: "Payment method", exact: true }).first().selectOption("cash");
+      await page.getByRole("button", { name: "Confirm payment" }).click();
+      await page.waitForURL("**/workspace/payments/*");
+      await page.getByRole("heading", { name: "Payment details" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Download receipt" }).count(), 1);
+      await page.getByText("Allocate available credit", { exact: true }).click();
+      await page.getByRole("button", { name: "Settle invoice" }).click();
+      await page.getByRole("button", { name: "Confirm allocation" }).click();
+      await page.getByText("Allocated", { exact: true }).waitFor();
+      assert.equal((await (await call(prefix + "/invoices/" + invoiceId, 200, { cookie })).json()).balancePaise, "0");
+      await page.getByText("Reverse payment", { exact: true }).click();
+      await page.getByLabel("Reversal reason").fill("Synthetic returned payment");
+      await page.getByRole("button", { name: "Request reversal" }).click();
+      await page.waitForURL("**/workspace/approvals/*");
+      await page.getByText("A different authorized person must approve this request.").waitFor();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByRole("link", { name: /1 pending approval/ }).waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const reviewer = await getReviewer();
+      await call("/api/auth/organization/set-active", 200, { method: "POST", cookie: reviewer.cookie,
+        body: { organizationId: prefix.split("/").at(-1) } });
+      const secondContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const split = reviewer.cookie.indexOf("=");
+      await secondContext.addCookies([{ name: reviewer.cookie.slice(0, split), value: reviewer.cookie.slice(split + 1), url: frontend, httpOnly: true }]);
+      const review = await secondContext.newPage();
+      await review.goto(page.url());
+      await review.getByLabel("Decision").selectOption("approve");
+      await review.getByRole("button", { name: "Approve and queue" }).click();
+      await review.getByText("Approved and queued for execution.", { exact: true }).first().waitFor();
+      assert.equal((await (await call(prefix + "/invoices/" + invoiceId, 200, { cookie })).json()).balancePaise, "0");
+      await page.bringToFront();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.clock.fastForward(31_000);
+      await page.getByRole("link", { name: /1 pending approval/ }).waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await new ApprovalService({ pool }).runDue();
+      await review.getByRole("button", { name: "Refresh execution status" }).click();
+      await review.getByText("Payment reversed and balances restored", { exact: true }).first().waitFor();
+      assert.equal((await (await call(prefix + "/invoices/" + invoiceId, 200, { cookie })).json()).balancePaise, "30003");
+      await page.getByRole("link", { name: "View payment and uploaded evidence" }).click();
+      await page.getByRole("link", { name: "Back to payments" }).click();
+      await page.getByRole("table", { name: "Payment directory" }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } finally {
+      await browser.close();
+    }
+  });
 });
 
 test("payments are atomic and protect balances from replays and concurrent overpayments", async () => {

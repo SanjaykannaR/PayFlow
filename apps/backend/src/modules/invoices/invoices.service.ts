@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, gt, sql } from "@payflow/db/queries";
 import { customers, disputes, invoiceCredits, invoiceDocuments, invoiceItems, invoiceNumberSequences, invoices,
-  organizations, paymentAllocations } from "@payflow/db/schema";
+  organizations } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
 import { page } from "../receivables/input.js";
@@ -35,8 +35,8 @@ export function serializeInvoice(invoice: Invoice) {
 }
 
 const related = {
-  paidPaise: sql<string>`coalesce((select sum(p.amount_paise) from ${paymentAllocations} p
-    where p.organization_id=invoices.organization_id and p.invoice_id=invoices.id),0)::text`,
+  paidPaise: sql<string>`coalesce((select sum(p.amount_paise) from payflow.payment_allocation_ledger p
+    where p.organization_id=invoices.organization_id and p.invoice_id=invoices.id and p.reversed_on is null),0)::text`,
   creditPaise: sql<string>`coalesce((select sum(c.amount_paise) from ${invoiceCredits} c
     where c.organization_id=invoices.organization_id and c.invoice_id=invoices.id),0)::text`,
   disputeStatus: sql<"open" | "in_review" | null>`(select d.status from ${disputes} d

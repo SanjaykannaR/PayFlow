@@ -1,0 +1,7 @@
+Date,Amount,Ref,Narration,Direction
+06/11/2026,30.00,BANK-EXACT,Pioneer Tools INV-EXACT,CR
+07/11/2026,40.00,BANK-SPLIT,"Pioneer Tools, INV-SPLIT-A and INV-SPLIT-B",CR
+08/11/2026,91.23,UPI-EXIST,Pioneer Tools old receipt,CR
+09/11/2026,4.25,BANK-PART,Pioneer Tools INV-PARTIAL,CR
+10/11/2026,9.35,BANK-FEE,Statement maintenance fee,DR
+06/11/2026,30.00,bank-exact,Duplicate row from overlapping export,CR

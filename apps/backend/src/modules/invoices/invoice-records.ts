@@ -62,9 +62,10 @@ export class InvoiceRecords {
         throw new ConflictException("Only an issued invoice with an open balance can be written off");
       }
       await requireNoActiveDispute(tx, org, id);
-      const writeOffPaise = status === "written_off" ? invoice.balancePaise : 0n;
+      const writeOffPaise = status === "written_off" ? invoice.writeOffPaise + invoice.balancePaise : invoice.writeOffPaise;
       const [closed] = await tx.update(invoices).set({
         status, writeOffPaise, balancePaise: 0n, closedAt: sql`now()`, closureReason: reason, updatedAt: sql`now()`,
+        ...(status === "written_off" ? { paymentSettledAt: sql`clock_timestamp()` } : {}),
       }).where(invoiceScope(org, id)).returning();
       await recordEvent(tx, { organizationId: org, actorId, resourceId: id, action: `invoice.${status}`,
         metadata: { amountPaise: String(invoice.balancePaise) } });
@@ -98,7 +99,10 @@ export class InvoiceRecords {
       }
       const [note] = await tx.insert(invoiceCredits).values({ ...data, organizationId: org, invoiceId: id,
         idempotencyKey: key, number: await nextNumber(tx, org, "credit") }).returning();
-      await tx.update(invoices).set({ balancePaise: invoice.balancePaise - data.amountPaise, updatedAt: sql`now()` })
+      const balancePaise = invoice.balancePaise - data.amountPaise;
+      await tx.update(invoices).set({ balancePaise, updatedAt: sql`now()`,
+        ...(balancePaise === 0n ? { paymentSettledAt: sql`clock_timestamp()` } : {}),
+      })
         .where(invoiceScope(org, id));
       await recordEvent(tx, { organizationId: org, actorId, resourceId: id, action: "invoice.credit_added", metadata: {
         creditId: note.id, amountPaise: String(note.amountPaise),
@@ -148,7 +152,7 @@ export class InvoiceRecords {
         from payflow.audit_events a left join payflow."user" u on u.id=a.actor_id
         where a.organization_id=${org} and (
           (a.resource_id=${id} and a.action like 'invoice.%') or
-          (a.action='payment.recorded' and a.resource_id in
+          (a.action like 'payment.%' and a.resource_id in
             (select payment_id from payflow.payment_allocations where organization_id=${org} and invoice_id=${id})) or
           (a.action like 'dispute.%' and a.resource_id in
             (select id from payflow.disputes where organization_id=${org} and invoice_id=${id})) or

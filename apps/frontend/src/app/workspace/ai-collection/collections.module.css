@@ -1,0 +1,14 @@
+.page { display: grid; gap: 1rem; min-width: 0; }
+.stack { display: grid; gap: .65rem; min-width: 0; }
+.card { padding: .95rem; min-width: 0; overflow-wrap: anywhere; }
+.card :is(h2,h3), .heading { font-weight: 650; }
+.grid { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
+.actions, .fields, .row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.row { justify-content: space-between; }
+.fields { align-items: end; }
+.fields label { display: grid; gap: .3rem; font-size: .85rem; }
+.value { display: block; font-size: 1.35rem; font-weight: 700; }
+.tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tabs a[aria-current="page"] { background: #ede2fc; color: #43247c; border-color: #8b6bc3; }
+.link { color: #543098; text-decoration: underline; text-underline-offset: .12em; }
+.card summary { cursor: pointer; }

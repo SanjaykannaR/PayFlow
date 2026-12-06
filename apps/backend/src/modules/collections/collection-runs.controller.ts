@@ -4,6 +4,7 @@ import { ApiAcceptedResponse, ApiBody, ApiHeader, ApiOkResponse, ApiQuery, ApiTa
 import { identifier, object, pagination, uuidPipe } from "../receivables/input.js";
 import { ApiTenantAccess, idSchema, listSchema, recordSchema, textSchema, timeSchema } from "../receivables/openapi.js";
 import { CollectionsService } from "./collections.service.js";
+import { reminderLanguage } from "./collection-policy.js";
 
 @ApiTags("Collections")
 @ApiTenantAccess()
@@ -16,7 +17,7 @@ export class CollectionRunsController {
   @ApiQuery({ name: "limit", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } })
   @ApiQuery({ name: "after", required: false, schema: idSchema })
   @ApiOkResponse({ schema: listSchema(recordSchema({ id: idSchema, invoiceId: idSchema, draftId: { ...idSchema, nullable: true },
-    status: { type: "string", enum: ["running", "drafted", "failed"] }, createdAt: timeSchema })) })
+    status: { type: "string", enum: ["running", "drafted", "failed", "review"] }, createdAt: timeSchema })) })
   list(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string,
     @Query("invoiceId") invoice: unknown, @Query("limit") rawLimit: unknown, @Query("after") rawAfter: unknown) {
     const { limit, after } = pagination(rawLimit, rawAfter);
@@ -37,18 +38,20 @@ export class CollectionRunsController {
   @Post()
   @HttpCode(202)
   @ApiHeader({ name: "Idempotency-Key", required: true, schema: idSchema })
-  @ApiBody({ schema: { ...recordSchema({ invoiceId: idSchema }), additionalProperties: false } })
+  @ApiBody({ schema: { type: "object", required: ["invoiceId"], properties: {
+    invoiceId: idSchema, language: { type: "string", enum: ["en", "ta"] },
+  }, additionalProperties: false } })
   @ApiAcceptedResponse({ schema: recordSchema({ runId: idSchema }) })
   submit(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
     @Headers("idempotency-key") key: unknown, @Body() raw: unknown) {
-    const { invoiceId } = object(raw, ["invoiceId"]);
+    const { invoiceId, language } = object(raw, ["invoiceId", "language"]);
     return this.collections.submit(request.headers, orgId, identifier(invoiceId, "invoiceId"),
-      identifier(key, "Idempotency-Key"));
+      identifier(key, "Idempotency-Key"), language === undefined ? "en" : reminderLanguage(language));
   }
 
   @Get(":runId")
   @ApiOkResponse({ schema: recordSchema({ runId: idSchema, invoiceId: idSchema,
-    draftId: { ...idSchema, nullable: true }, status: { type: "string", enum: ["running", "drafted", "failed"] } }) })
+    draftId: { ...idSchema, nullable: true }, status: { type: "string", enum: ["running", "drafted", "failed", "review"] } }) })
   status(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
     @Param("runId", uuidPipe) runId: string) {
     return this.collections.status(request.headers, orgId, runId);

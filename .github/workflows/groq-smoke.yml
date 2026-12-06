@@ -52,6 +52,7 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           PAYFLOW_TEST_LIVE_GROQ: "1"
+          REMINDER_SANDBOX_ONLY: "1"
           OTEL_SDK_DISABLED: "true"
         run: |
           export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"

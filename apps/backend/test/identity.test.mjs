@@ -114,7 +114,7 @@ test("frontend protects the workspace and persists organization selection throug
       assert.equal(registration.status, 200, await registration.clone().text());
       const cookie = sessionCookie(registration);
       const modulePage = (slug) => fetch(new URL(`/workspace/${slug}`, frontendUrl), { headers: { Cookie: cookie } });
-      assert.match(await (await modulePage("payments")).text(), /Select an organization to open Payments/);
+      assert.match(await (await modulePage("payments")).text(), /Select an organization to view payments/);
       const organizations = [];
       for (const slug of slugs) {
         const creation = await proxy("organization/create", { name: slug, slug }, cookie);
@@ -133,7 +133,10 @@ test("frontend protects the workspace and persists organization selection throug
         assert.ok(html.includes(`href="/workspace/${slug}"`), `Missing navigation link for ${slug}`);
         const module = await modulePage(slug);
         assert.equal(module.status, 200, `Could not open ${slug}`);
-        assert.match(await module.text(), /under development/);
+        const readyModules = { "action-center": /Task queue/, payments: /Payment directory/, reconciliation: /Bank transactions/,
+          "risk-intelligence": /Customer risk directory/, "ai-collection": /Collection Queue/, approvals: /Approval Center/ };
+        const expected = readyModules[slug] ?? /under development/;
+        assert.match(await module.text(), expected);
       }
       assert.equal((await modulePage("unknown-module")).status, 404);
       assert.ok(html.includes(`selected="" value="${organizations[0].id}"`) ||

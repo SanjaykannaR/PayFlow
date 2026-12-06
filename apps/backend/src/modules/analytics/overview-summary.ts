@@ -16,8 +16,9 @@ function closingPositions(facts: InvoiceFact[], end: string, previous = false) {
   return facts.flatMap((invoice): Position[] => {
     const { id, number, customer, customerId, dueDate } = invoice;
     const balancePaise = BigInt(invoice.totalPaise) - BigInt(previous ? invoice.previousPaid : invoice.paid)
-      - BigInt((previous ? invoice.previousCredit : invoice.credit) ?? "0");
-    if (invoice.issuedOn > end || (invoice.closedOn && invoice.closedOn <= end) || balancePaise <= 0n) return [];
+      - BigInt((previous ? invoice.previousCredit : invoice.credit) ?? "0")
+      - BigInt((previous ? invoice.previousWriteOff : invoice.writeOff) ?? "0");
+    if (invoice.issuedOn > end || (invoice.status === "cancelled" && invoice.closedOn && invoice.closedOn <= end) || balancePaise <= 0n) return [];
     const dueIn = daysBetween(end, dueDate);
     const disputed = previous ? invoice.previouslyDisputed : invoice.disputed;
     return [{ id, number, customerId, customer, dueDate, dueIn, balancePaise, disputed, ...assessInvoiceRisk(-dueIn, disputed) }];

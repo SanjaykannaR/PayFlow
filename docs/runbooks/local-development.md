@@ -45,6 +45,51 @@ For AI-assisted intake, set the same `INVOICE_EXTRACTION_SECRET` of at least 32 
 
 The NestJS recurring invoice poller checks schedules every 30 seconds against the UTC calendar date. Monthly, quarterly, and annual schedules preserve the selected day where the calendar permits. Each completed occurrence creates one draft and advances the schedule in a single transaction. Changes to a schedule must use a date after the last completed occurrence. A revoked write role, archived customer, or closed source invoice pauses the schedule. Opening the source invoice shows the most recent generated draft.
 
+## Payments workspace
+
+Apply migrations through `0014_payments_workspace.sql` before starting the API. As an owner or admin, open **Payments** to record a receipt against a customer and optionally apply it to open invoices. Open the payment detail to allocate available credit, download a PDF receipt, attach evidence, or reverse the receipt with a reason. An external reference stays reserved after reversal to guard against recording the same transaction again.
+
+For the browser workflow test, set `PAYFLOW_TEST_PAYMENTS_BROWSER=1` and `TEST_FRONTEND_URL`, then run `pnpm --filter @payflow/backend test:receivables`. Set `PAYFLOW_TEST_BROWSER_CHANNEL=chrome` to use an installed Chrome when the bundled Chromium is unavailable.
+
+## Reconciliation workspace
+
+Apply migrations through `0015_bank_reconciliation.sql`. Open **Reconciliation**, upload the [synthetic bank statement](../../apps/backend/test/fixtures/synthetic-bank-statement.csv), and choose a source label. Map the date, amount, reference, narration, and direction columns. Select `DD/MM/YYYY` for this fixture, preview the statement, and import. Select a bank row to review its suggestions and history. Owners and admins can confirm a link, allocate a new receipt, reject a suggestion, exclude a row, or unmatch with a reason.
+
+Run `pnpm --filter @payflow/backend test:reconciliation` against a disposable migrated stack. Set `TEST_FRONTEND_URL` and `PAYFLOW_TEST_RECONCILIATION_BROWSER=1` to exercise the browser flow.
+
+## Risk Intelligence workspace
+
+Apply migrations through `0016_risk_intelligence.sql` before starting the API. The NestJS process evaluates due assessments every 15 seconds. Existing active customers are queued by the migration. Use **Risk Intelligence** to review the dashboard and open a customer assessment. Owners and admins can refresh an assessment or configure organization thresholds. Historic trend points accumulate as assessments are saved.
+
+To enable **Explain with AI**, set the same `RISK_INSIGHTS_SECRET` of at least 32 characters in NestJS and FastAPI, configure the existing `GROQ_API_KEY` in FastAPI, and point `COLLECTIONS_AI_URL` at the FastAPI service. The explanation agent receives qualitative factors and approved action IDs.
+
+Run `pnpm --filter @payflow/backend test:risk` against a disposable migrated stack. Use `PAYFLOW_RISK_SCHEDULER=0` on the test API to let the suite dispatch due jobs at controlled times. Set `TEST_FRONTEND_URL` and `PAYFLOW_TEST_RISK_BROWSER=1` for the browser test. The Python suite exercises grounded agent responses using a mock.
+
+## AI Collection demonstration
+
+Apply migrations through `0018_approval_center.sql`, seed the synthetic demo organization, and start NestJS, the FastAPI service, Redis, and Mailpit. Set `COLLECTIONS_AI_URL` in NestJS and `COLLECTIONS_MCP_URL` in FastAPI. Configure the AI service's existing `GROQ_API_KEY`. Keep `REMINDER_SANDBOX_ONLY=1` for local mail delivery and use a synthetic `.test` recipient.
+
+1. Open **AI Collection → Collection Queue** as an owner or admin and select an overdue synthetic invoice.
+2. Choose English or Tamil and run the agent, or schedule a draft-only follow-up for today. Open **Reminder Drafts** to review the risk-informed reminder and recommended follow-up date.
+3. Open the draft's **Approval Center** request and review the exact recipient and message. **Approve and queue** authorizes the action. Refresh the detail page to see the execution result, then inspect **Communications** and Mailpit for the delivery.
+4. Open **Agent Activity** and expand the run. The history records scoped MCP calls, the approval request, human approval, delivery, and any provider-reported token counts.
+
+Run `pnpm --filter @payflow/backend test:collection-workspace` against a disposable migrated API. This demonstration uses the real MCP endpoint, a simulated model plan, and a sandbox email adapter. Set `TEST_FRONTEND_URL` and `PAYFLOW_TEST_COLLECTION_BROWSER=1` to exercise approval and delivery through Chromium. Set `PAYFLOW_COLLECTION_SCHEDULER=0` on the test API so the integration suite can dispatch jobs deterministically. The separate **Live Groq drafting** workflow exercises the configured provider and Mailpit.
+
+## Approval Center demonstration
+
+In **Payments**, open a synthetic receipt and request a reversal with a reason. Sign in as a different owner or admin in the same organization and open **Approvals**. Review the receipt and balance snapshot, then choose **Approve and queue**. Refresh the request to see its execution outcome and history. Open the linked payment to confirm the reversal and check that the invoice balance was restored.
+
+Run `pnpm --filter @payflow/backend test:approvals` against a disposable migrated stack. The Approval Center worker runs by default in NestJS. Set `PAYFLOW_APPROVAL_WORKER=0` on the test API to let tests dispatch work deterministically. The Payments browser test uses two authenticated browser contexts and verifies the sidebar count, queued status, worker outcome, and restored balance.
+
+## Action Center demonstration
+
+Apply migrations through `0019_action_center.sql`. Open **Workspace → Action Center** in a synthetic organization. Issue an invoice with a past due date and open its task from the List or Kanban view. Assign it, mark it in progress, and review the assignee notification. Record a payment that settles the invoice and reopen the task to verify its automatic resolution and history.
+
+Under **Seven-day cash plan**, enter confirmed available cash and planned outflows. The dashboard estimates a period-end shortage from those inputs, net receipts recorded since the snapshot, and expected receivables. Refresh the cash snapshot when it is more than 24 hours old.
+
+To enable AI recommendations, set the same `RISK_INSIGHTS_SECRET` in NestJS and FastAPI and use the existing Groq configuration. Run `pnpm --filter @payflow/backend test:action-center` against a disposable migrated database. Set `TEST_FRONTEND_URL` and `PAYFLOW_TEST_ACTION_BROWSER=1` for Chromium coverage. The refresh worker is enabled by default. Set `PAYFLOW_ACTION_WORKER=0` in deterministic tests that call the projector directly.
+
 ## Windows PostgreSQL with Docker Desktop Redis
 
 If the installed PostgreSQL service owns port 5432, use it for the application database and start Redis and Mailpit in Docker Desktop. In pgAdmin or psql, connect as a local PostgreSQL administrator. Create a login role for PayFlow with a local password and a dedicated database owned by that role. Set `DATABASE_URL` in the repository's ignored `.env` to that database, using a URL-encoded password if needed. Generate and set `BETTER_AUTH_SECRET` as shown above. Keep `POSTGRES_PASSWORD` set in `.env` for Compose interpolation.

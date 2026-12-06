@@ -4,7 +4,7 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status** Identity, Customer 360, enterprise invoicing, the receivables dashboard, and human-approved AI collections are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
+**Project status** Identity, Customer 360, enterprise invoicing, Payments, Bank Reconciliation, the receivables dashboard, Risk Intelligence, AI Collection, the Approval Center, and the Action Center are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
 
 ## What PayFlow AI is designed to do
 
@@ -12,11 +12,12 @@ PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex c
 | --- | --- |
 | Organizations and roles | Manage separate organizations, invite teammates, and control access by role. |
 | Customers and invoices | Manage billing contacts, issue INR invoices with GST and discounts, generate PDFs, import drafts from CSV, review AI extraction from PDFs and images, configure recurring drafts, and track credits and outstanding balances. |
-| Payments and disputes | Record manual payments, allocate partial payments, and track invoice disputes through resolution. |
+| Payments and disputes | Record payments by method and reference, allocate across invoices, manage customer credits, download receipts, attach evidence, reverse payments with an audit trail, and track invoice disputes through resolution. |
+| Bank reconciliation | Preview and import bank CSV files, review explainable match suggestions, and confirm, split, or unmatch credits through an auditable review workflow. |
 | Receivables dashboard | See overdue balances, aging buckets, and invoices that need follow-up. |
-| Payment risk | See a rule-based score and the payment history or overdue balances that contributed to it. |
+| Payment risk | Review versioned customer and invoice scores, explicit insufficient-history assessments, factor contributions, risk trends, and AI-assisted collection recommendations. |
 | Cash flow forecasting | Estimate receivables inflows over 7, 30, and 60 days using due dates and historical payment delays. |
-| AI-assisted collections | Review a personalized reminder, approve its exact recipient and content, and track delivery. |
+| AI-assisted collections | Prioritize overdue invoices, schedule draft-only follow-ups, review personalized English or Tamil reminders, approve exact revisions, and track delivery and agent activity. |
 | Audit trail | Review financial changes, AI tool calls, approval decisions, and delivery outcomes. |
 
 The first release focuses on INR invoices, manual payment recording, and email reminders. The forecast estimates incoming invoice payments and shows how disputed balances are treated.
@@ -71,6 +72,18 @@ The directory scaffold reserves these locations for implementation. GitHub displ
 See the [local development runbook](docs/runbooks/local-development.md) for Docker dependencies, migrations, build commands, and service URLs.
 
 See the [invoice API contract](docs/architecture/receivables.md#enterprise-invoice-contract) for lifecycle transitions, paise calculations, invoice import, and adjustments.
+
+See the [Payments API contract](docs/architecture/payments.md) for credit allocation, reversal, evidence, and reporting behavior.
+
+See the [Reconciliation API contract](docs/architecture/reconciliation.md) for statement mapping, confidence scoring, and ledger effects.
+
+See the [Risk Intelligence contract](docs/architecture/risk-intelligence.md) for scoring weights, threshold revisions, automatic reassessment, and the AI explanation boundary.
+
+See the [AI Collection workspace contract](docs/architecture/collection-workspace.md) for agent capabilities, follow-up scheduling, and review and delivery safeguards.
+
+See the [Approval Center contract](docs/architecture/approval-center.md) for reviewer permissions, action versions, execution and delivery states, and supported actions. Apply migration `0018_approval_center.sql` before starting the updated API.
+
+See the [Action Center contract](docs/architecture/action-center.md) for task signals, priority rules, assignment permissions, notifications, and seven-day cash planning. Apply migrations through `0019_action_center.sql` to enable task projection.
 
 ## Roadmap
 

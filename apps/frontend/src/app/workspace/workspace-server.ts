@@ -40,10 +40,9 @@ async function readCount(path: string) {
 
 export const workspaceCounts = cache(async (orgId: string, canManage: boolean) => {
   const prefix = `/api/v1/orgs/${orgId}`;
-  const [overdue, approvals] = await Promise.all([
-    readCount(`${prefix}/analytics/overdue-count`),
-    canManage ? readCount(`${prefix}/reminder-drafts/pending-count`) : null,
+  const [actionCenter, approvals] = await Promise.all([
+    readCount(`${prefix}/action-center/open-count`),
+    canManage ? readCount(`${prefix}/approval-requests/pending-count`) : null,
   ]);
-  const actionCenter = overdue === null || (canManage && approvals === null) ? null : overdue + (approvals ?? 0);
-  return { overdue, approvals, actionCenter };
+  return { approvals, actionCenter };
 });

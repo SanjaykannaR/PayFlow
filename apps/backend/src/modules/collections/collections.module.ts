@@ -5,6 +5,9 @@ import { TenantAccess, type Identity } from "../identity/tenant-access.js";
 import { object } from "../receivables/input.js";
 import { CollectionRunsController } from "./collection-runs.controller.js";
 import { CollectionsService } from "./collections.service.js";
+import { managedTools } from "./collection-policy.js";
+import { CollectionScheduler } from "./collection-scheduler.js";
+import { CollectionWorkspaceController } from "./collection-workspace.js";
 import { DeliveryController } from "./delivery.controller.js";
 import { DeliveryQueue } from "./delivery.queue.js";
 import { DeliveryService } from "./delivery.service.js";
@@ -12,7 +15,7 @@ import { RemindersController } from "./reminders.controller.js";
 import { RemindersService } from "./reminders.service.js";
 
 const protocolVersion = "2025-06-18";
-const tools = [
+const legacyTools = [
   { name: "get_receivables_context", description: "Read the invoice assigned to this run",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "save_reminder_draft", description: "Save a plain-text reminder for human review",
@@ -21,6 +24,16 @@ const tools = [
       body: { type: "string", minLength: 1, maxLength: 4000 },
     }, required: ["subject", "body"], additionalProperties: false } },
 ];
+const emptySchema = { type: "object", properties: {}, additionalProperties: false };
+const managedSchemas = managedTools.map((name) => ({
+  name, description: name === "create_approval_request" ? "Request human review for the assigned invoice; this does not approve or send"
+    : name.replaceAll("_", " ") + " for the assigned invoice and customer",
+  inputSchema: name === "create_reminder_draft" ? { type: "object", properties: {
+    tone: { type: "string", enum: ["friendly", "polite", "firm", "formal"] },
+    variant: { type: "string", enum: ["standard", "documents"] },
+    followUpDays: { type: "integer", minimum: 1, maximum: 14 },
+  }, required: ["tone", "variant", "followUpDays"], additionalProperties: false } : emptySchema,
+}));
 
 @ApiExcludeController()
 @Controller("internal/collections/mcp")
@@ -65,11 +78,11 @@ class CollectionsMcpController {
       }
     }
 
-    return this.collections.withRun(authorization, async () => {
+    return this.collections.withRun(authorization, async (_tx, run) => {
       switch (method) {
         case "initialize": return result({ protocolVersion, capabilities: { tools: {} },
           serverInfo: { name: "payflow-collections", version: "0.1.0" } });
-        case "tools/list": return result({ tools });
+        case "tools/list": return result({ tools: run.source === "legacy" ? legacyTools : managedSchemas });
         case "ping": return result({});
         default: return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
       }
@@ -77,12 +90,15 @@ class CollectionsMcpController {
   }
 }
 
-@Module({ controllers: [CollectionRunsController, CollectionsMcpController, RemindersController, DeliveryController] })
+@Module({ controllers: [CollectionRunsController, CollectionsMcpController, RemindersController, DeliveryController, CollectionWorkspaceController] })
 export class CollectionsModule {
   static register(identity: Identity): DynamicModule {
     const deliveries = new DeliveryService(identity);
+    const collections = new CollectionsService(identity);
     return { module: CollectionsModule,
-      providers: [{ provide: CollectionsService, useValue: new CollectionsService(identity) },
+      providers: [{ provide: CollectionsService, useValue: collections },
+        { provide: TenantAccess, useValue: new TenantAccess(identity) },
+        { provide: CollectionScheduler, useValue: new CollectionScheduler(identity, collections) },
         { provide: DeliveryService, useValue: deliveries }, { provide: DeliveryQueue, useValue: new DeliveryQueue(deliveries) },
         { provide: RemindersService, useValue: new RemindersService(new TenantAccess(identity)) }] };
   }

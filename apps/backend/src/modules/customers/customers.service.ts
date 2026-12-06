@@ -46,7 +46,7 @@ async function insertCustomer(tx: Transaction, org: string, actorId: string, dat
   return serialize(customer);
 }
 
-async function invalidateApprovals(tx: Transaction, org: string, id: string, actorId: string, reason: string) {
+export async function invalidateApprovals(tx: Transaction, org: string, id: string, actorId: string, reason: string) {
   const invalidated = await tx.update(reminderApprovals).set({ invalidatedAt: sql`now()` }).where(and(
     eq(reminderApprovals.organizationId, org), sql`${reminderApprovals.invalidatedAt} is null`,
     sql`exists (select 1 from ${reminderDrafts}

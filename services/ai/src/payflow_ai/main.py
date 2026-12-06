@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from .collections import DraftResult, IneligibleInvoice, run_drafting
 from .overview import InsightRequest, Insights, generate_insights
 from .invoice_extraction import router as invoice_router
+from .risk import router as risk_router
+from .action_center import router as action_router
 
 
 class HealthResponse(BaseModel):
@@ -17,6 +19,8 @@ class HealthResponse(BaseModel):
 
 app = FastAPI(title="PayFlow AI Service", version="0.1.0")
 app.include_router(invoice_router)
+app.include_router(risk_router)
+app.include_router(action_router)
 
 
 @app.get("/health")

@@ -13,7 +13,7 @@ const content = { subject: { type: "string", minLength: 1, maxLength: 200 },
 const draft = recordSchema({ id: idSchema, invoiceId: idSchema, runId: idSchema, revision, ...content,
   approvalId: { ...idSchema, nullable: true }, deliveryId: { ...idSchema, nullable: true },
   deliveryStatus: { type: "string", enum: [...deliveryStatuses], nullable: true },
-  recipient: { type: "string", format: "email" }, status: { type: "string", enum: ["draft", "approved", "needs_revision"] } });
+  recipient: { type: "string", format: "email" }, status: { type: "string", enum: ["draft", "approved", "needs_revision", "settled"] } });
 
 @ApiTags("Collections")
 @ApiTenantAccess()

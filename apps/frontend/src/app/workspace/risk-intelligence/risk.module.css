@@ -1,0 +1,32 @@
+.page { display: grid; gap: 1rem; min-width: 0; }
+.stack { display: grid; gap: .75rem; min-width: 0; }
+.card { padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.card :is(h2,h3), .headline { font-weight: 650; }
+.heading, .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.heading { justify-content: space-between; }
+.grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+.panels { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
+.value { display: block; font-size: clamp(1.1rem,4vw,1.7rem); font-weight: 700; margin: .3rem 0; }
+.fields { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.fields label { display: grid; gap: .25rem; min-width: 0; font-size: .875rem; }
+.fields :is(input,select) { max-width: 100%; }
+.list { display: grid; gap: .65rem; }
+.list li + li { border-top: 1px solid var(--line,#e8e2ef); padding-top: .5rem; }
+.distribution { display: grid; gap: .55rem; }
+.distribution li { display: grid; grid-template-columns: minmax(6.5rem,1fr) minmax(3rem,1fr) auto; gap: .5rem; align-items: center; }
+.chartTrack { display: flex; height: .8rem; overflow: hidden; border-radius: .35rem; background: #eee8f5; }
+.segment { display: block; height: 100%; background: var(--risk-color,#68728a); }
+.segment[data-category="high"], .tag[data-category="high"] { --risk-color: #aa3d60; }
+.segment[data-category="medium"], .tag[data-category="medium"] { --risk-color: #926005; }
+.segment[data-category="low"], .tag[data-category="low"] { --risk-color: #346748; }
+.segment[data-category="insufficient"], .tag[data-category="insufficient"] { --risk-color: #7051b1; }
+.segment[data-category="pending"], .tag[data-category="pending"] { --risk-color: #68728a; }
+.tag { color: var(--risk-color); font-weight: 650; }
+.chartRow { display: grid; grid-template-columns: minmax(5.5rem, auto) minmax(2rem,1fr) auto; gap: .6rem; align-items: center; }
+.tableWrap { overflow: auto; }
+.table { width: 100%; border-collapse: collapse; text-align: left; }
+.table :is(th,td) { text-align: left; padding: .6rem; border-bottom: 1px solid var(--line,#e8e2ef); }
+.table th { font-size: .83rem; }
+.link { color: #553196; text-decoration: underline; text-underline-offset: .12em; }
+.factor { display: grid; gap: .3rem; padding: .6rem 0; border-bottom: 1px solid var(--line,#e8e2ef); }
+.factor meter { width: min(100%,24rem); }

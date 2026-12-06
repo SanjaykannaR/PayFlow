@@ -61,6 +61,7 @@ test("MCP capabilities scope drafts and recheck current permissions", async () =
     assert.equal((await call("save_reminder_draft", { ...content, subject: "Changed" })).isError, true);
     const drafts = await pool.query("SELECT recipient FROM payflow.reminder_drafts WHERE organization_id=$1", [orgId]);
     assert.deepEqual(drafts.rows, [{ recipient: "billing@example.test" }]);
+    await pool.query("update payflow.reminder_drafts set created_at=now()-interval '4 days' where organization_id=$1", [orgId]);
 
     let dispatches = 0;
     let dispatchedAuthorization;
@@ -68,7 +69,8 @@ test("MCP capabilities scope drafts and recheck current permissions", async () =
       dispatches++;
       assert.equal(endpoint.pathname, "/internal/collections/draft");
       dispatchedAuthorization = options.headers.Authorization;
-      await service.call(dispatchedAuthorization, "save_reminder_draft", content);
+      const details = await service.call(dispatchedAuthorization, "get_invoice_details", {});
+      await service.call(dispatchedAuthorization, "create_reminder_draft", { tone: details.tone, variant: "standard", followUpDays: 4 });
       throw new Error("Simulated lost response after draft save");
     });
     const key = randomUUID();

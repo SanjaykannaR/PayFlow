@@ -22,13 +22,14 @@ function invoiceRows() {
     from own_invoices i`;
 }
 
-function paymentRows() {
-  return sql`select p.id,p.received_on::text as date,sum(a.amount_paise)::text as "amountPaise",
-    count(*)::int as "invoiceCount", min(i.id::text) as "invoiceId"
-    from own_invoices i
-    join payflow.payment_allocations a on a.organization_id=i.organization_id and a.invoice_id=i.id
-    join payflow.payments p on p.organization_id=a.organization_id and p.id=a.payment_id
-    group by p.id,p.received_on`;
+function paymentRows(org: string, id: string) {
+  return sql`select p.id,p.received_on::text as date,p.amount_paise::text as "amountPaise",
+    count(distinct a.invoice_id)::int as "invoiceCount", min(a.invoice_id::text) as "invoiceId", r.payment_id is not null as reversed
+    from payflow.payments p left join payflow.payment_allocations a
+      on a.organization_id=p.organization_id and a.payment_id=p.id
+    left join payflow.payment_actions r on r.organization_id=p.organization_id and r.payment_id=p.id and r.kind='reverse'
+    where p.organization_id=${org} and p.customer_id=${id}
+    group by p.id,p.received_on,p.amount_paise,r.payment_id`;
 }
 
 async function paged(tx: Transaction, base: Query, order: Query, page: number, prefix = sql``) {
@@ -62,13 +63,14 @@ export function summarizeCustomerFinances(rows: {
 async function finance(tx: Transaction, org: string, id: string, today: string, creditLimit: bigint | null) {
   const { rows } = await tx.execute<Parameters<typeof summarizeCustomerFinances>[0]>(sql`
     ${invoiceSet(org, id)}, receipts as (
-      select i.id, sum(a.amount_paise) as received, max(p.received_on) as final_receipt
+      select i.id, sum(a.amount_paise) as received, max(a.applied_on) as final_receipt
       from own_invoices i
-      join payflow.payment_allocations a on a.organization_id=i.organization_id and a.invoice_id=i.id
-      join payflow.payments p on p.organization_id=a.organization_id and p.id=a.payment_id
+      join payflow.payment_allocation_ledger a on a.organization_id=i.organization_id
+        and a.invoice_id=i.id and a.reversed_on is null
       group by i.id
     )
-    select coalesce(sum(i.total_paise),0)::text as invoiced, coalesce(sum(r.received),0)::text as paid,
+    select coalesce(sum(i.total_paise),0)::text as invoiced, (select coalesce(sum(amount_paise),0)::text from payflow.payment_cash_events
+        where organization_id=${org} and customer_id=${id}) as paid,
       coalesce(sum(i.balance_paise),0)::text as outstanding,
       coalesce(sum(i.balance_paise) filter (where i.due_date < ${today}),0)::text as overdue,
       count(*) filter (where r.received >= i.total_paise)::int as settled,
@@ -91,8 +93,8 @@ async function trends(tx: Transaction, org: string, id: string, today: string) {
       select date_trunc('month',issued_at at time zone 'UTC') as month,sum(total_paise) as amount
       from own_invoices where issued_at is not null and (issued_at at time zone 'UTC')::date <= ${today} group by 1
     ), collected as (
-      select date_trunc('month',date::date::timestamp) as month,sum("amountPaise"::numeric) as amount
-      from (${paymentRows()}) payments_for_customer where date::date <= ${today} group by 1
+      select date_trunc('month',event_on::timestamp) as month,sum(amount_paise) as amount
+      from payflow.payment_cash_events where organization_id=${org} and customer_id=${id} and event_on<=${today} group by 1
     )
     select to_char(m.month,'YYYY-MM') as month,coalesce(i.amount,0)::text as "invoicedPaise",
       coalesce(c.amount,0)::text as "collectedPaise"
@@ -119,7 +121,7 @@ export async function profileContent(tx: Transaction, org: string, id: string,
     case "overview": return overview(tx, org, id, today, creditLimit, manager);
     case "payment-behavior": return { summary: await finance(tx, org, id, today, creditLimit), trends: await trends(tx, org, id, today) };
     case "invoices": return paged(tx, invoiceRows(), sql`d."dueDate" desc,d.id`, page, prefix);
-    case "payments": return paged(tx, paymentRows(), sql`d.date desc,d.id`, page, prefix);
+    case "payments": return paged(tx, paymentRows(org, id), sql`d.date desc,d.id`, page, prefix);
     case "risk-analysis": {
       const result = await paged(tx, sql`select * from (${invoiceRows()}) balances
         where status='issued' and "balancePaise"::numeric > 0`, sql`d."dueDate",d.id`, page, prefix);
@@ -149,7 +151,7 @@ export async function profileContent(tx: Transaction, org: string, id: string,
         where a.organization_id=${org} and (
           (a.resource_id=${id} and a.action like 'customer.%') or
           (a.action like 'invoice.%' and a.resource_id in(select id from own_invoices)) or
-          (a.action='payment.recorded' and a.resource_id in(select id from (${paymentRows()}) received)) or
+          (a.action like 'payment.%' and a.resource_id in(select id from (${paymentRows(org, id)}) received)) or
           (a.action like 'dispute.%' and a.resource_id in(select d.id from payflow.disputes d join own_invoices i
             on d.organization_id=i.organization_id and d.invoice_id=i.id)) or
           (${manager} and a.action like 'collections.%' and a.resource_id in(

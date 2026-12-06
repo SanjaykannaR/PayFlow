@@ -71,16 +71,18 @@ export class DisputesService {
   }
 
   transition(headers: Headers, orgId: string, id: string, status: Status, note: string) {
-    return this.access.within(headers, orgId, "write", async (tx, actorId) => {
-      const [dispute] = await tx.select().from(disputes).where(scope(orgId, id)).for("update");
-      if (!dispute) throw new NotFoundException("Dispute not found");
-      if (!canTransition(dispute.status, status)) throw new ConflictException("Dispute transition is not allowed");
-      const [updated] = await tx.update(disputes).set({ status, updatedAt: sql`now()` }).where(scope(orgId, id)).returning();
-      await tx.insert(disputeHistory).values({ organizationId: orgId, disputeId: id, actorId,
-        sequence: dispute.status === "open" ? 2 : 3, fromStatus: dispute.status, toStatus: status, note });
-      await recordEvent(tx, { organizationId: orgId, actorId, action: "dispute.transitioned", resourceId: id,
-        metadata: { invoiceId: dispute.invoiceId, fromStatus: dispute.status, toStatus: status } });
-      return detail(tx, updated);
-    });
+    return this.access.within(headers, orgId, "write", (tx, actorId) => transitionDispute(tx, orgId, actorId, id, status, note));
   }
+}
+
+export async function transitionDispute(tx: Transaction, orgId: string, actorId: string, id: string, status: Status, note: string) {
+  const [dispute] = await tx.select().from(disputes).where(scope(orgId, id)).for("update");
+  if (!dispute) throw new NotFoundException("Dispute not found");
+  if (!canTransition(dispute.status, status)) throw new ConflictException("Dispute transition is not allowed");
+  const [updated] = await tx.update(disputes).set({ status, updatedAt: sql`now()` }).where(scope(orgId, id)).returning();
+  await tx.insert(disputeHistory).values({ organizationId: orgId, disputeId: id, actorId,
+    sequence: dispute.status === "open" ? 2 : 3, fromStatus: dispute.status, toStatus: status, note });
+  await recordEvent(tx, { organizationId: orgId, actorId, action: "dispute.transitioned", resourceId: id,
+    metadata: { invoiceId: dispute.invoiceId, fromStatus: dispute.status, toStatus: status } });
+  return detail(tx, updated);
 }

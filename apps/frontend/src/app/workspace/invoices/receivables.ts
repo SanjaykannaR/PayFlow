@@ -14,7 +14,7 @@ export type Invoice = { id: string; customerId: string; number: string; status: 
   notes: string | null; paymentTermsDays: number | null; sellerAddress: string | null; sellerGstin: string | null;
   placeOfSupply: string | null; items: InvoiceLine[]; documents: InvoiceDocument[]; credits: InvoiceCredit[] };
 export type InvoiceSummary = Omit<Invoice, "items" | "documents" | "credits"> & { customerName: string };
-export type Payment = { id: string; receivedOn: string; amountPaise: string; allocatedPaise?: string };
+export type Payment = { id: string; receivedOn: string; amountPaise: string; allocatedPaise?: string; status?: string };
 export type DisputeStatus = "open" | "in_review" | "resolved" | "rejected";
 export type Dispute = { id: string; reason: string; status: DisputeStatus; history: {
   sequence: number; toStatus: DisputeStatus; createdAt: string; note: string | null;
@@ -23,8 +23,9 @@ export type Dispute = { id: string; reason: string; status: DisputeStatus; histo
 const paisePerRupee = BigInt(100);
 
 export function rupees(paise: string) {
-  const value = BigInt(paise);
-  return `₹${(value / paisePerRupee).toLocaleString("en-IN")}.${String(value % paisePerRupee).padStart(2, "0")}`;
+  const raw = BigInt(paise);
+  const value = raw < BigInt(0) ? -raw : raw;
+  return `${raw < BigInt(0) ? "−" : ""}₹${(value / paisePerRupee).toLocaleString("en-IN")}.${String(value % paisePerRupee).padStart(2, "0")}`;
 }
 
 export function parseRupees(value: FormDataEntryValue | null) {

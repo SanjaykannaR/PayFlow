@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { History, Mail, Send, Sparkles } from "lucide-react";
+import { NewRequest } from "../approvals/approval-controls";
 import styles from "./reminder-review.module.css";
 
 export type ReminderDraft = {
@@ -11,13 +13,16 @@ export type ReminderDraft = {
   recipient: string;
   subject: string;
   body: string;
-  status: "draft" | "approved" | "needs_revision";
+  status: "draft" | "approved" | "needs_revision" | "settled";
   approvalId: string | null;
+  approvalRequestId: string | null;
+  requiresApprovalCenter: boolean;
+  tone: string | null;
   deliveryId: string | null;
   deliveryStatus: "queued" | "sending" | "sent" | "failed" | "blocked" | "uncertain" | null;
 };
 
-export type CollectionRun = { id: string; createdAt: string; status: "running" | "drafted" | "failed" };
+export type CollectionRun = { id: string; createdAt: string; status: "running" | "drafted" | "failed" | "review" };
 type RunEvent = { id: string; createdAt: string; action: string; actorId: string; metadata: Record<string, string> };
 const dateTime = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
@@ -53,6 +58,9 @@ export function CollectionHistory({ prefix, run }: { prefix: string; run: Collec
         <strong>{event.action.replace(/^collections\./, "").replaceAll("_", " ")}</strong>
         <time dateTime={event.createdAt}>{dateTime.format(new Date(event.createdAt))}</time>
         {event.metadata.reason && <span>{event.metadata.reason.replaceAll("_", " ")}</span>}
+        {event.metadata.outcome && <span>{event.metadata.outcome.replaceAll("_", " ")}</span>}
+        {(event.metadata.promptTokens || event.metadata.completionTokens) &&
+          <span>Prompt {event.metadata.promptTokens ?? "—"} · Completion {event.metadata.completionTokens ?? "—"} tokens</span>}
       </li>)}
     </ul>}
     {cursor && <button type="button" className="primary mt-2" disabled={pending} onClick={() => void load(cursor)}>More events</button>}
@@ -68,24 +76,27 @@ async function mutate<T>(endpoint: string, method: "POST" | "PATCH", body: objec
   return result;
 }
 
-export function GenerateReminder({ prefix, invoiceId }: { prefix: string; invoiceId: string }) {
+export function GenerateReminder({ prefix, invoiceId, disputed = false }: { prefix: string; invoiceId: string; disputed?: boolean }) {
   const router = useRouter();
   const key = useRef<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [language, setLanguage] = useState<"en" | "ta">("en");
 
   async function generate() {
     key.current ??= crypto.randomUUID();
     setPending(true);
     setMessage("");
     try {
-      const { runId } = await mutate<{ runId: string }>(`${prefix}/collection-runs`, "POST", { invoiceId }, key.current);
+      const { runId } = await mutate<{ runId: string }>(`${prefix}/collection-runs`, "POST", { invoiceId, language }, key.current);
       const response = await fetch(`${prefix}/collection-runs/${runId}`, { cache: "no-store" });
       if (!response.ok) throw new Error("Unable to check the drafting run. Try again.");
-      const { status } = await response.json();
+      const { status, outcome } = await response.json();
       if (status === "running") { setMessage("Drafting is still in progress. Check again shortly."); return; }
       key.current = null;
-      setMessage(status === "drafted" ? "Reminder draft created." : "Drafting failed. Check the invoice and billing email, then try again.");
+      setMessage(status === "drafted" ? "Reminder draft created." : status === "review" ? "Dispute review requested."
+        : outcome === "ineligible" ? "No new draft was created. Review recent drafts and invoice eligibility."
+          : "Drafting failed. Check Agent Activity before retrying.");
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to create a reminder draft.");
@@ -95,8 +106,14 @@ export function GenerateReminder({ prefix, invoiceId }: { prefix: string; invoic
   }
 
   return <div className="grid justify-items-start gap-2">
+    {!disputed && <label className="grid gap-1">Reminder language
+      <select value={language} disabled={pending} onChange={(event) => {
+        setLanguage(event.target.value === "ta" ? "ta" : "en");
+        key.current = null;
+      }}><option value="en">English</option><option value="ta">Tamil</option></select>
+    </label>}
     <button type="button" className="primary" disabled={pending} onClick={generate}>
-      <Sparkles size={16} aria-hidden="true" />{pending ? "Drafting…" : "Draft reminder"}
+      <Sparkles size={16} aria-hidden="true" />{pending ? "Running…" : disputed ? "Request dispute review" : "Draft reminder"}
     </button>
     {message && <p role="status">{message}</p>}
   </div>;
@@ -111,7 +128,7 @@ export function ReminderReview({ prefix, draft }: { prefix: string; draft: Remin
   const sendKey = useRef<string | null>(null);
   const dirty = subject !== draft.subject || body !== draft.body;
   const endpoint = `${prefix}/reminder-drafts/${draft.id}`;
-  const locked = draft.deliveryStatus !== null && ["queued", "sending", "sent", "uncertain"].includes(draft.deliveryStatus);
+  const locked = draft.status === "settled" || draft.deliveryStatus !== null && ["queued", "sending", "sent", "uncertain"].includes(draft.deliveryStatus);
 
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -134,15 +151,32 @@ export function ReminderReview({ prefix, draft }: { prefix: string; draft: Remin
     }
   }
 
+  if (draft.approvalRequestId) return <div className={styles.review}>
+    <div className={styles.form}>
+      <strong>{draft.subject}</strong><p>To {draft.recipient}</p>
+      <Link className="primary w-fit" href={"/workspace/approvals/" + draft.approvalRequestId}>Open approval request</Link>
+      {draft.deliveryStatus && <p role="status">Delivery {draft.deliveryStatus}</p>}
+    </div>
+    {draft.deliveryId && draft.deliveryStatus === "uncertain" &&
+      <ReconcileDelivery endpoint={`${prefix}/reminder-deliveries/${draft.deliveryId}`} />}
+  </div>;
+
+  if (draft.requiresApprovalCenter && draft.status === "draft") return <div className={styles.form}>
+    <strong>{draft.subject}</strong><p>To {draft.recipient}</p>
+    <NewRequest endpoint={prefix + "/approval-requests"} resourceId={draft.id}
+      type={draft.tone === "formal" ? "formal_communication" : "reminder"} />
+  </div>;
+
   return <div className={styles.review}><form onSubmit={review} className={styles.form} aria-label="Review reminder draft">
     <div className={styles.topline}>
       <span className={styles.emailTitle}><Mail size={16} aria-hidden="true" /> Reminder email</span>
       <span className="status-tag" data-tone={draft.status === "approved" ? "green" : draft.status === "needs_revision" ? "amber" : "indigo"}>
-        {draft.status === "approved" ? "Approved" : draft.status === "needs_revision" ? "Needs revision" : "Awaiting approval"}
+        {draft.status === "approved" ? "Approved" : draft.status === "needs_revision" ? "Needs revision" : draft.status === "settled" ? "Invoice settled" : "Awaiting approval"}
       </span>
     </div>
     <div className={styles.recipient}><strong>To</strong><span>{draft.recipient}</span><small>Rev. {draft.revision}</small></div>
-    {draft.status === "needs_revision" && <p className={styles.note}>Save a revision to use the customer’s current billing email.</p>}
+    {draft.status === "settled" && <p className={styles.note}>Generate a new reminder if a balance is due again.</p>}
+    {draft.status === "needs_revision" && <p className={styles.note}>Review the current invoice balance and billing email before saving a new revision.</p>}
     <label className={styles.field}>Subject
       <input value={subject} onChange={(event) => setSubject(event.target.value)} required maxLength={200} disabled={pending || locked} />
     </label>
@@ -172,7 +206,7 @@ export function ReminderReview({ prefix, draft }: { prefix: string; draft: Remin
   </div>;
 }
 
-function ReconcileDelivery({ endpoint }: { endpoint: string }) {
+export function ReconcileDelivery({ endpoint }: { endpoint: string }) {
   const router = useRouter();
   const [messageId, setMessageId] = useState("");
   const [pending, setPending] = useState(false);
