@@ -1,0 +1,45 @@
+.review { min-width: 0; border: 1px solid var(--color-line); border-radius: 0.8rem; background: #fff; }
+.form { display: grid; min-width: 0; gap: 0.7rem; }
+.topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  border-bottom: 1px solid var(--color-line);
+  border-radius: 0.8rem 0.8rem 0 0;
+  background: #f7f4fe;
+}
+.emailTitle { display: inline-flex; align-items: center; gap: 0.45rem; color: #4d3b78; font-size: 0.8rem; font-weight: 620; }
+.recipient { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.3rem 0.62rem; padding: 0 0.8rem; font-size: 0.81rem; }
+.recipient span { overflow-wrap: anywhere; }
+.recipient strong { font-weight: 630; color: var(--color-muted); }
+.recipient small { margin-inline-start: auto; color: var(--color-muted); }
+.field { display: grid; min-width: 0; padding-inline: 0.8rem; color: var(--color-muted); font-size: 0.77rem; font-weight: 590; }
+.field :is(input, textarea) { background: #fcfbfe; color: var(--color-ink); font-size: 0.86rem; font-weight: 450; }
+.field textarea { resize: vertical; line-height: 1.55; }
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 0.8rem;
+  border-top: 1px solid var(--color-line);
+}
+.note, .error { padding: 0 0.8rem 0.35rem; font-size: 0.82rem; }
+.note { color: #8a4b11; }
+.error { color: #a21c4a; }
+.refresh { color: var(--color-brand-hover); font-size: 0.77rem; font-weight: 600; }
+.refresh:hover { text-decoration: underline; }
+.reconcile { display: grid; gap: 0.75rem; padding: 0.9rem; border-top: 1px solid var(--color-line); font-size: 0.85rem; }
+.history { padding: 0.63rem 0.75rem; border: 1px solid var(--color-line); border-radius: 0.65rem; background: #fbfafc; font-size: 0.81rem; }
+.history summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; list-style: none; }
+.history summary svg { color: var(--color-brand); }
+.history summary::-webkit-details-marker { display: none; }
+.history summary > span { margin-inline-start: auto; text-transform: capitalize; }
+.timeline { display: grid; gap: 0.75rem; margin: 0.75rem 0 0.2rem 0.45rem; padding-left: 0.9rem; border-left: 1px solid #dcd4f4; }
+.timeline li { position: relative; display: grid; gap: 0.12rem; }
+.timeline li::before { position: absolute; top: 0.36rem; left: -1.11rem; width: 0.36rem; height: 0.36rem; border-radius: 50%; background: #806ad2; content: ""; }
+.timeline strong { font-weight: 600; text-transform: capitalize; }
+.timeline :is(time, span) { color: var(--color-muted); font-size: 0.75rem; }

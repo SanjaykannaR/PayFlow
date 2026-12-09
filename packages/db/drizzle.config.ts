@@ -1,8 +1,8 @@
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
 
-config({ path: resolve(__dirname, "../../.env") });
+config({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
 const databaseUrl = process.env.DATABASE_URL;
 
 export default defineConfig({
