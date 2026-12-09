@@ -5,11 +5,12 @@ export type CustomerInput = {
   name?: string; email?: string | null; companyName?: string | null; contactPerson?: string | null;
   phone?: string | null; gstin?: string | null; billingAddress?: string | null;
   paymentTermsDays?: number | null; creditLimitPaise?: bigint | null; collectionPreference?: "email" | "paused";
+  category?: "standard" | "priority" | "strategic";
 };
 export type NewCustomer = CustomerInput & { name: string };
 export const customerFields = [
   "name", "companyName", "contactPerson", "email", "phone", "gstin", "billingAddress", "paymentTermsDays",
-  "creditLimitPaise", "collectionPreference",
+  "creditLimitPaise", "collectionPreference", "category",
 ] as const;
 const emailShape = /^[^\s@\u0000-\u001f]+@[^\s@\u0000-\u001f]+\.[^\s@\u0000-\u001f]+$/u;
 
@@ -60,6 +61,13 @@ export function parseCustomerInput(value: unknown, mode: "create" | "update"): C
     input.paymentTermsDays = days;
   }
   if ("creditLimitPaise" in fields) input.creditLimitPaise = fields.creditLimitPaise === null ? null : amount(fields.creditLimitPaise, "Credit limit");
+  if ("category" in fields) {
+    const { category } = fields;
+    if (category !== "standard" && category !== "priority" && category !== "strategic") {
+      throw new BadRequestException("Choose a customer category");
+    }
+    input.category = category;
+  }
   if ("collectionPreference" in fields) {
     if (fields.collectionPreference !== "email" && fields.collectionPreference !== "paused") {
       throw new BadRequestException("Choose email collections or paused collections");

@@ -111,7 +111,8 @@ export default async function ActionCenterPage({ searchParams }: {
       {query.has("after") && <Link className="secondary" href={actionPath + "?" + base}>First page</Link>}
       {report?.nextCursor && <Link className="secondary" href={actionPath + "?" + next}>Next page</Link>}
     </nav>}
-    {canManage && (cash?.ok ? <CashPlanForm key={plan?.updatedAt ?? activeId} endpoint={endpoint + "/cash-plan"} plan={plan} />
+    {canManage && (cash?.ok ? <CashPlanForm key={plan && "updatedAt" in plan ? plan.updatedAt : activeId}
+      endpoint={endpoint + "/cash-plan"} plan={plan} />
       : <p role="alert">The cash plan is unavailable.</p>)}
   </section>;
 }

@@ -90,6 +90,10 @@ export function TaskActions({ endpoint, task }: { endpoint: string; task: TaskDe
 
 export function CashPlanForm({ endpoint, plan }: { endpoint: string; plan: CashPlan | null }) {
   const { submit, pending, error, setError } = useActionSubmit();
+  if (plan && "source" in plan) return <section id="cash-plan" className={`surface ${styles.card} ${styles.stack}`}>
+    <h2>Seven-day cash plan</h2>
+    <Link className={styles.link} href="/workspace/cash-flow?days=7">View the active Cash Flow forecast</Link>
+  </section>;
   return <section id="cash-plan" className={`surface ${styles.card} ${styles.stack}`}>
     <h2>Seven-day cash plan</h2>
     <p className="text-muted">Add current available cash and planned outflows to estimate your cash position in seven days. Inputs expire after 24 hours.</p>

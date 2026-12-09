@@ -15,6 +15,9 @@
     "test:collection-workspace": "node --env-file-if-exists=../../.env --test test/collection-workspace.test.mjs",
     "test:approvals": "node --env-file-if-exists=../../.env --test test/approvals.test.mjs",
     "test:action-center": "node --env-file-if-exists=../../.env --test test/action-center.test.mjs",
+    "test:workflows": "node --env-file-if-exists=../../.env --test test/workflows.test.mjs",
+    "test:cash-flow": "node --env-file-if-exists=../../.env --test test/cash-flow.test.mjs",
+    "test:disputes": "node --env-file-if-exists=../../.env --test test/dispute-management.test.mjs",
     "test:delivery-state": "node --env-file-if-exists=../../.env --test test/delivery.test.mjs",
     "test:collections:live": "node --env-file-if-exists=../../.env --test --test-name-pattern=live.Groq test/receivables.test.mjs",
     "seed:receivables": "node --env-file-if-exists=../../.env scripts/seed-receivables.mjs"

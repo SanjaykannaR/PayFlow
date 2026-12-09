@@ -1,10 +1,10 @@
 import { overviewPageSize, forecastDays, type OverviewView, type Period } from "./overview-input.js";
 import type { InvoiceFact } from "./overview-queries.js";
-import { agingBucket, assessInvoiceRisk, daysBetween, expectedReceiptIn, summarizeReceivables } from "./receivables-summary.js";
+import { agingBucket, assessInvoiceRisk, daysBetween, disputeBalance, expectedReceiptIn, summarizeReceivables } from "./receivables-summary.js";
 
 type Position = ReturnType<typeof assessInvoiceRisk> & {
   id: string; number: string; customerId: string; customer: string;
-  dueDate: string; dueIn: number; balancePaise: bigint; disputed: boolean;
+  dueDate: string; dueIn: number; balancePaise: bigint; disputed: boolean; disputedPaise: bigint | null;
 };
 
 export type OverviewRow = {
@@ -21,7 +21,9 @@ function closingPositions(facts: InvoiceFact[], end: string, previous = false) {
     if (invoice.issuedOn > end || (invoice.status === "cancelled" && invoice.closedOn && invoice.closedOn <= end) || balancePaise <= 0n) return [];
     const dueIn = daysBetween(end, dueDate);
     const disputed = previous ? invoice.previouslyDisputed : invoice.disputed;
-    return [{ id, number, customerId, customer, dueDate, dueIn, balancePaise, disputed, ...assessInvoiceRisk(-dueIn, disputed) }];
+    const claim = previous ? invoice.previouslyDisputedPaise : invoice.disputedPaise;
+    return [{ id, number, customerId, customer, dueDate, dueIn, balancePaise, disputed,
+      disputedPaise: claim == null ? null : BigInt(claim), ...assessInvoiceRisk(-dueIn, disputed) }];
   });
 }
 
@@ -174,11 +176,15 @@ export function invoiceDetail(facts: InvoiceFact[], period: Period, view: Overvi
         case "high-risk": return invoice.level === "High";
         case "risk": return invoice.level === view.value;
         case "aging": return agingBucket(-invoice.dueIn) === view.value;
-        case "forecast": return !invoice.disputed && expectedReceiptIn(invoice.dueIn) <= view.value;
+        case "forecast": return invoice.balancePaise > disputeBalance(invoice) && expectedReceiptIn(invoice.dueIn) <= view.value;
         case "customer": return invoice.customerId === view.value && invoice.dueIn < 0;
         default: return true;
       }
-    }).sort((a, b) => balanceOrder(a.balancePaise, b.balancePaise) || a.id.localeCompare(b.id)).map(positionRow);
+    }).sort((a, b) => balanceOrder(a.balancePaise, b.balancePaise) || a.id.localeCompare(b.id)).map((invoice) => {
+      const amountPaise = view.kind === "forecast" ? invoice.balancePaise - disputeBalance(invoice)
+        : view.kind === "disputed" ? disputeBalance(invoice) : invoice.balancePaise;
+      return { ...positionRow(invoice), amountPaise: String(amountPaise) };
+    });
   }
   const start = (page - 1) * overviewPageSize;
   return { total: rows.length, items: rows.slice(start, start + overviewPageSize) };

@@ -294,9 +294,12 @@ export function InvoiceActions({ prefix, invoice, customers, editable, payments,
           {disputes.length ? <ul className="grid gap-2">
             {disputes.map((item) => <li key={item.id}>
               <Link href={disputeLinks[item.id]} className="text-blue-800 underline">{item.reason} · {statusLabel[item.status]}</Link>
+              {" · "}<Link href={"/workspace/disputes/" + item.id} className="text-blue-800 underline">Open case</Link>
             </li>)}
           </ul> : <p className="text-muted">No disputes recorded for this invoice.</p>}
           {disputeNext && <Link href={disputeNext} className="text-blue-800 underline">Next disputes</Link>}
+          {editable && outstanding && !activeDispute && <Link href={"/workspace/disputes?invoice=" + invoice.id + "#new-case"}
+            className="text-blue-800 underline">Open a categorized or partial dispute</Link>}
           {editable && outstanding && !activeDispute && <form className="grid max-w-lg gap-3" onSubmit={openDispute}>
             <label>Reason<input name="reason" maxLength={1000} required /></label>
             <button className="secondary justify-self-start" disabled={pending}>Open dispute</button>

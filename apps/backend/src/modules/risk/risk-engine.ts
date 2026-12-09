@@ -51,7 +51,7 @@ export function calculateRisk(invoices: InvoiceEvidence[], promises: Pick<Behavi
         days ? days + " days overdue. The factor reaches its cap at 90 days." : "There is no overdue balance."),
       factor("unpaid", ratio(balance, total), total ? "Outstanding balance divided by original issued value." : "There is no issued invoice value."),
       promise,
-      factor("disputes", disputed ? 10_000 : 0, disputed ? "An invoice dispute is open or in review." : "There is no unresolved invoice dispute."),
+      factor("disputes", disputed ? 10_000 : 0, disputed ? "An invoice has an active dispute." : "There is no unresolved invoice dispute."),
     ], thresholds);
   }
 

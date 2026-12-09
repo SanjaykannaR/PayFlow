@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, sql } from "@payflow/db/queries";
 import type { Transaction } from "../identity/tenant-access.js";
 import { invoiceRiskRules } from "../analytics/receivables-summary.js";
 import { csvLine, directoryMetrics } from "./customer-csv.js";
@@ -11,6 +11,7 @@ type DirectoryRow = {
   id: string; name: string; companyName: string | null; contactPerson: string | null;
   email: string | null; phone: string | null; gstin: string | null; billingAddress: string | null;
   paymentTermsDays: number | null; creditLimitPaise: string | null; collectionPreference: "email" | "paused";
+  category: "standard" | "priority" | "strategic";
   outstandingPaise: string; overduePaise: string; lastPaymentDate: string | null;
   status: "active" | "archived"; risk: "low" | "elevated" | "high" | "unrated";
 };
@@ -42,7 +43,7 @@ export async function customerDirectory(tx: Transaction, org: string, filters: F
           when ${today}::date - i.due_date <= 30 then ${rule.first}
           when ${today}::date - i.due_date <= 60 then ${rule.second} else ${rule.severe} end
           + case when exists (select 1 from payflow.disputes dp where dp.organization_id=i.organization_id
-            and dp.invoice_id=i.id and dp.status in ('open','in_review')) then ${rule.dispute} else 0 end)) as score
+            and dp.invoice_id=i.id and dp.status in (${activeDisputeStatusSql})) then ${rule.dispute} else 0 end)) as score
       from payflow.invoices i join base c on c.id=i.customer_id and c.organization_id=i.organization_id
       where i.status='issued' and i.balance_paise > 0
       group by i.customer_id
@@ -56,7 +57,7 @@ export async function customerDirectory(tx: Transaction, org: string, filters: F
       select c.id,c.name,c.email,c.phone,c.gstin,c.company_name as "companyName",
         c.contact_person as "contactPerson",c.billing_address as "billingAddress",
         c.payment_terms_days as "paymentTermsDays",c.credit_limit_paise::text as "creditLimitPaise",
-        c.collection_preference as "collectionPreference",
+        c.collection_preference as "collectionPreference",c.category,
         case when c.archived_at is null then 'active' else 'archived' end as status,
         case when a.score is null then 'unrated' when a.score >= ${rule.high} then 'high'
           when a.score >= ${rule.elevated} then 'elevated' else 'low' end as risk,

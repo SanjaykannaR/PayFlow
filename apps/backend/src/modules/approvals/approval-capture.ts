@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
-import { and, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { approvalTypes, bankTransactions, customers, reminderDrafts } from "@payflow/db/schema";
 import type { Transaction } from "../identity/tenant-access.js";
 import { findInvoice } from "../invoices/invoices.service.js";
@@ -100,11 +100,11 @@ export async function captureProposal(tx: Transaction, org: string, proposal: Pr
       from payflow.collection_runs where organization_id=${org} and id=${draft.runId}`);
     const invoice = await invoiceContext(tx, org, run.invoiceId, lock);
     const { rows: [active] } = await tx.execute(sql`select id from payflow.disputes where organization_id=${org} and invoice_id=${invoice.id}
-      and status in ('open','in_review') limit 1`);
+      and (status in (${activeDisputeStatusSql}) or created_at>=${run.createdAt}) limit 1`);
     const { rows: [approved] } = await tx.execute(sql`select id from payflow.reminder_approvals where organization_id=${org}
       and draft_id=${draft.id} and revision=${draft.revision} limit 1`);
     if (approved || invoice.status !== "issued" || invoice.balancePaise === "0" || active ||
-      (invoice.settlement && run.createdAt <= invoice.settlement) ||
+      (invoice.settlement && new Date(run.createdAt) <= invoice.settlement) ||
       (draft.balanceAtDraft !== null && String(draft.balanceAtDraft) !== invoice.balancePaise)) {
       throw new ConflictException("Reminder is ineligible or its balance changed");
     }
@@ -159,17 +159,17 @@ export async function captureProposal(tx: Transaction, org: string, proposal: Pr
       }
     }
   } else if (type === "dispute_escalation") {
-    const { rows: [dispute] } = await tx.execute<{ invoiceId: string; status: string; reason: string }>(sql`
-      select invoice_id as "invoiceId",status,reason from payflow.disputes where organization_id=${org} and id=${resourceId}
+    const { rows: [dispute] } = await tx.execute<{ invoiceId: string; status: string; reason: string; claimed: string | null; version: number }>(sql`
+      select invoice_id as "invoiceId",status,reason,amount_paise::text as claimed,version from payflow.disputes where organization_id=${org} and id=${resourceId}
       ${lock ? sql`for update` : sql``}`);
     if (!dispute) throw new NotFoundException("Dispute not found");
     const invoice = await invoiceContext(tx, org, dispute.invoiceId, lock);
-    if (!["open","in_review"].includes(dispute.status) || invoice.status !== "issued" || invoice.balancePaise === "0") {
+    if (!["open","in_review","awaiting_customer","negotiation"].includes(dispute.status) || invoice.status !== "issued" || invoice.balancePaise === "0") {
       throw new ConflictException("Dispute is no longer eligible for escalation");
     }
     invoiceId = invoice.id;
     customerId = invoice.customerId;
-    amountPaise = invoice.balancePaise;
+    amountPaise = dispute.claimed !== null && BigInt(dispute.claimed) < BigInt(invoice.balancePaise) ? dispute.claimed : invoice.balancePaise;
     Object.assign(source, { invoice, dispute });
   } else {
     customerId = resourceId;

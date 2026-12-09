@@ -55,10 +55,14 @@ jobs:
           export PAYFLOW_TEST_RISK_BROWSER=1
           export PAYFLOW_TEST_COLLECTION_BROWSER=1
           export PAYFLOW_TEST_ACTION_BROWSER=1
+          export PAYFLOW_TEST_WORKFLOW_BROWSER=1
+          export PAYFLOW_TEST_CASH_BROWSER=1
+          export PAYFLOW_TEST_DISPUTES_BROWSER=1
           export PAYFLOW_RISK_SCHEDULER=0
           export PAYFLOW_COLLECTION_SCHEDULER=0
           export PAYFLOW_APPROVAL_WORKER=0
           export PAYFLOW_ACTION_WORKER=0
+          export PAYFLOW_WORKFLOW_WORKER=0
           export REMINDER_SANDBOX_ONLY=1
           pnpm --filter @payflow/backend start &
           pnpm --filter @payflow/frontend start &
@@ -76,6 +80,9 @@ jobs:
           pnpm --filter @payflow/backend test:collection-workspace
           pnpm --filter @payflow/backend test:approvals
           pnpm --filter @payflow/backend test:action-center
+          pnpm --filter @payflow/backend test:workflows
+          pnpm --filter @payflow/backend test:cash-flow
+          pnpm --filter @payflow/backend test:disputes
       - name: Stop local dependencies
         if: always()
         run: docker compose down -v

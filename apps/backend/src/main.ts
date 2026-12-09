@@ -15,6 +15,8 @@ import { CollectionsModule } from "./modules/collections/collections.module.js";
 import { RiskModule } from "./modules/risk/risk.module.js";
 import { ApprovalModule } from "./modules/approvals/approval.module.js";
 import { ActionModule } from "./modules/action-center/action.module.js";
+import { WorkflowModule } from "./modules/workflows/workflow.module.js";
+import { CashModule } from "./modules/cash-flow/cash.module.js";
 
 const identity = createIdentity();
 const { auth, pool } = identity;
@@ -22,7 +24,7 @@ const { auth, pool } = identity;
 @Module({
   imports: [CustomersModule.register(identity), InvoicesModule.register(identity), PaymentsModule.register(identity), ReconciliationModule.register(identity),
     DisputesModule.register(identity), AnalyticsModule.register(identity), CollectionsModule.register(identity), RiskModule.register(identity),
-    ApprovalModule.register(identity), ActionModule.register(identity)],
+    ApprovalModule.register(identity), ActionModule.register(identity), WorkflowModule.register(identity), CashModule.register(identity)],
   controllers: [HealthController],
   providers: [{
     provide: "IDENTITY_DATABASE_LIFECYCLE",

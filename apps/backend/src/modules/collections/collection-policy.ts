@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
-import { and, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { auditEvents, customers, reminderDrafts, type collectionRuns } from "@payflow/db/schema";
 import { daysBetween } from "../analytics/receivables-summary.js";
 import type { Transaction } from "../identity/tenant-access.js";
@@ -29,7 +29,7 @@ export async function assignedContext(tx: Transaction, run: Pick<Run, "organizat
     archivedAt: customers.archivedAt, preference: customers.collectionPreference }).from(customers)
     .where(and(eq(customers.organizationId, org), eq(customers.id, invoice.customerId))).for("share");
   const { rows: [dispute] } = await tx.execute(sql`select id from payflow.disputes where organization_id=${org}
-    and invoice_id=${invoiceId} and status in ('open','in_review') limit 1`);
+    and invoice_id=${invoiceId} and status in (${activeDisputeStatusSql}) limit 1`);
   const eligibility = invoice.status !== "issued" ? "unissued" : invoice.balancePaise <= 0n ? "paid" :
     dispute ? "disputed" : customer.archivedAt || customer.preference !== "email" ? "collections_paused" :
     customer.email ? "eligible" : "missing_recipient";
@@ -127,10 +127,10 @@ export function renderReminder(language: Language, plan: ReturnType<typeof draft
   };
 }
 
-export async function requestDraftApproval(tx: Transaction, run: Run, draft: Draft) {
+export async function requestDraftApproval(tx: Transaction, run: Run, draft: Draft, workflow = false) {
   const center = draft.balanceAtDraft === null ? null : await submitApproval(tx, run.organizationId, run.actorId, {
     type: draft.tone === "formal" ? "formal_communication" : "reminder", resourceId: draft.id,
-  }, { sourceKey: "reminder:" + draft.id + ":" + draft.revision, agentRunId: run.id });
+  }, { sourceKey: "reminder:" + draft.id + ":" + draft.revision, agentRunId: run.id, workflow });
   const [current] = await tx.update(reminderDrafts).set({ approvalRequestedAt: sql`clock_timestamp()` })
     .where(and(eq(reminderDrafts.organizationId, run.organizationId), eq(reminderDrafts.id, draft.id),
       sql`${reminderDrafts.approvalRequestedAt} is null`)).returning({ id: reminderDrafts.id });
@@ -154,7 +154,7 @@ export async function requestDisputeReview(tx: Transaction, run: Run) {
   if (!prior) await recordEvent(tx, { organizationId: run.organizationId, actorId: run.actorId,
     resourceId: run.id, action: "collections.dispute_review_requested", metadata: { invoiceId: run.invoiceId } });
   const { rows: [dispute] } = await tx.execute<{ id: string }>(sql`select id from payflow.disputes
-    where organization_id=${run.organizationId} and invoice_id=${run.invoiceId} and status in ('open','in_review') limit 1`);
+    where organization_id=${run.organizationId} and invoice_id=${run.invoiceId} and status in (${activeDisputeStatusSql}) limit 1`);
   const center = dispute ? await tx.transaction((savepoint) => submitApproval(savepoint, run.organizationId, run.actorId,
     { type: "dispute_escalation", resourceId: dispute.id, reason: "Review the unresolved dispute before collections." },
     { sourceKey: "agent-dispute:" + dispute.id, agentRunId: run.id })).catch(async (error: unknown) => {
@@ -172,6 +172,8 @@ export async function hasRecentDraft(tx: Transaction, run: Pick<Run, "organizati
     select d.id from payflow.reminder_drafts d join payflow.collection_runs r on r.organization_id=d.organization_id and r.id=d.run_id
     where r.organization_id=${run.organizationId} and r.invoice_id=${run.invoiceId} and d.recipient=${recipient}
       and (d.balance_at_draft is null or d.balance_at_draft=${String(balance)}::bigint)
+      and not exists(select 1 from payflow.disputes h where h.organization_id=r.organization_id and h.invoice_id=r.invoice_id
+        and h.created_at>=r.created_at)
       and d.created_at>clock_timestamp()-interval '72 hours' limit 1`);
   return rows.length > 0;
 }

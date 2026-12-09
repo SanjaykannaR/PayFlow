@@ -1,5 +1,3 @@
-import hmac
-import os
 import re
 from typing import Annotated, Literal
 
@@ -7,6 +5,9 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from .collections import DraftResult, IneligibleInvoice, run_drafting
+from .analytics_auth import require_analytics_service
+from .cash_flow import router as cash_router
+from .disputes import router as disputes_router
 from .overview import InsightRequest, Insights, generate_insights
 from .invoice_extraction import router as invoice_router
 from .risk import router as risk_router
@@ -21,6 +22,8 @@ app = FastAPI(title="PayFlow AI Service", version="0.1.0")
 app.include_router(invoice_router)
 app.include_router(risk_router)
 app.include_router(action_router)
+app.include_router(cash_router)
+app.include_router(disputes_router)
 
 
 @app.get("/health")
@@ -48,13 +51,7 @@ async def draft(authorization: Annotated[str | None, Header()] = None,
 @app.post("/internal/analytics/insights", include_in_schema=False)
 async def overview_insights(payload: InsightRequest, authorization: Annotated[str | None, Header()] = None,
                             origin: Annotated[str | None, Header()] = None) -> Insights:
-    if origin is not None:
-        raise HTTPException(403, "Browser origins are forbidden")
-    secret = os.environ.get("OVERVIEW_INSIGHTS_SECRET", "")
-    if len(secret) < 32:
-        raise HTTPException(503, "Financial insights are unavailable")
-    if not hmac.compare_digest((authorization or "").encode(), f"Bearer {secret}".encode()):
-        raise HTTPException(401, "Service credentials required")
+    require_analytics_service(authorization, origin)
     try:
         return await generate_insights(payload)
     except Exception:

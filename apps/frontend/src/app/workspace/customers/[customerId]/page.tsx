@@ -109,6 +109,7 @@ function TabContent({ profile, tab, prefix, manager }: { profile: Profile; tab: 
           <div><dt>Billing address</dt><dd className={styles.address}>{customer.billingAddress ?? "Unspecified"}</dd></div>
           <div><dt>Payment terms</dt><dd>{customer.paymentTermsDays === null ? "Unspecified" : `${customer.paymentTermsDays} days`}</dd></div>
           <div><dt>Credit limit</dt><dd>{customer.creditLimitPaise === null ? "Unspecified" : rupees(customer.creditLimitPaise)}</dd></div>
+          <div><dt>Customer category</dt><dd className="capitalize">{customer.category}</dd></div>
           <div><dt>Last payment</dt><dd>{summary.lastPaymentDate ? displayDate(summary.lastPaymentDate) : "No payments"}</dd></div>
         </dl>
       </section>

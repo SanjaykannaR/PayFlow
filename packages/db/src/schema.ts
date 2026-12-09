@@ -52,6 +52,7 @@ export const customers = payflow.table("customers", {
   paymentTermsDays: integer("payment_terms_days"),
   creditLimitPaise: bigint("credit_limit_paise", { mode: "bigint" }),
   collectionPreference: text("collection_preference", { enum: ["email", "paused"] }).notNull().default("email"),
+  category: text({ enum: ["standard", "priority", "strategic"] }).notNull().default("standard"),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -61,6 +62,7 @@ export const customers = payflow.table("customers", {
   check("customer_credit_limit_check", sql`${table.creditLimitPaise} > 0`),
   check("customer_payment_terms_check", sql`${table.paymentTermsDays} between 0 and 365`),
   check("customer_collection_preference_check", sql`${table.collectionPreference} in ('email','paused')`),
+  check("customer_workflow_category_check", sql`${table.category} in ('standard','priority','strategic')`),
 ]);
 
 export const customerContacts = payflow.table("customer_contacts", {
@@ -393,13 +395,24 @@ export const reconciliationEvents = payflow.table("reconciliation_events", {
   check("reconciliation_event_kind_check", sql`${table.kind} in ('matched','unmatched','rejected','excluded','restored','note')`),
 ]);
 
-export const disputeStatuses = ["open", "in_review", "resolved", "rejected"] as const;
+export const activeDisputeStatuses = ["open", "in_review", "awaiting_customer", "negotiation", "escalated"] as const;
+export const disputeStatuses = [...activeDisputeStatuses, "resolved", "closed", "rejected"] as const;
+export const disputeCategories = ["invoice_amount", "quality", "delivery", "contract", "already_paid", "documentation", "refusal", "other"] as const;
+export const disputePriorities = ["low", "normal", "high", "urgent"] as const;
+export const disputeEvidenceKinds = ["invoice", "purchase_order", "contract", "delivery", "email", "payment", "other"] as const;
 
 export const disputes = payflow.table("disputes", {
   organizationId: uuid("organization_id").notNull(),
   id: uuid().notNull().defaultRandom(),
   invoiceId: uuid("invoice_id").notNull(),
   reason: varchar({ length: 1000 }).notNull(),
+  caseNumber: integer("case_number").generatedAlwaysAsIdentity(),
+  amountPaise: bigint("amount_paise", { mode: "bigint" }),
+  category: text({ enum: disputeCategories }).notNull().default("other"),
+  priority: text({ enum: disputePriorities }).notNull().default("normal"),
+  assignee: text(),
+  version: integer().notNull().default(1),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   status: text({ enum: disputeStatuses }).notNull().default("open"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -409,8 +422,13 @@ export const disputes = payflow.table("disputes", {
     foreignColumns: [invoices.organizationId, invoices.id] }),
   index("dispute_invoice_idx").on(table.organizationId, table.invoiceId, table.id),
   uniqueIndex("dispute_active_invoice_unique").on(table.organizationId, table.invoiceId)
-    .where(sql`status IN ('open', 'in_review')`),
-  check("dispute_status_check", sql`${table.status} IN ('open', 'in_review', 'resolved', 'rejected')`),
+    .where(sql`status IN ('open','in_review','awaiting_customer','negotiation','escalated')`),
+  index("dispute_directory_idx").on(table.organizationId, table.status, table.updatedAt.desc(), table.id.desc()),
+  unique("dispute_case_number_unique").on(table.organizationId, table.caseNumber),
+  check("dispute_status_check", sql`${table.status} IN ('open','in_review','awaiting_customer','negotiation','escalated','resolved','closed','rejected')`),
+  check("dispute_case_fields_check", sql`${table.version}>0 and (${table.amountPaise} is null or ${table.amountPaise}>0)
+    and ${table.category} in ('invoice_amount','quality','delivery','contract','already_paid','documentation','refusal','other')
+    and ${table.priority} in ('low','normal','high','urgent')`),
 ]);
 
 export const disputeHistory = payflow.table("dispute_history", {
@@ -426,6 +444,74 @@ export const disputeHistory = payflow.table("dispute_history", {
   primaryKey({ columns: [table.organizationId, table.disputeId, table.sequence] }),
   foreignKey({ name: "dispute_history_tenant_fk", columns: [table.organizationId, table.disputeId],
     foreignColumns: [disputes.organizationId, disputes.id] }),
+]);
+
+export const disputeEvidence = payflow.table("dispute_evidence", {
+  organizationId: uuid("organization_id").notNull(),
+  disputeId: uuid("dispute_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  actorId: text("actor_id").notNull(),
+  kind: text({ enum: disputeEvidenceKinds }).notNull(),
+  summary: varchar({ length: 600 }),
+  name: varchar({ length: 160 }).notNull(),
+  mediaType: varchar("media_type", { length: 40 }).notNull(),
+  sourceHash: varchar("source_hash", { length: 64 }).notNull(),
+  size: integer().notNull(),
+  content: binary().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.disputeId, table.id] }),
+  unique("dispute_evidence_hash_unique").on(table.organizationId, table.disputeId, table.kind, table.sourceHash),
+  foreignKey({ name: "dispute_evidence_case_fk", columns: [table.organizationId, table.disputeId],
+    foreignColumns: [disputes.organizationId, disputes.id] }).onDelete("cascade"),
+  check("dispute_evidence_check", sql`${table.kind} in ('invoice','purchase_order','contract','delivery','email','payment','other')
+    and ${table.size} between 1 and 2097152 and octet_length(${table.content})=${table.size}
+    and ${table.mediaType} in ('application/pdf','image/png','image/jpeg')`),
+]);
+
+export const disputeActivity = payflow.table("dispute_activity", {
+  organizationId: uuid("organization_id").notNull(),
+  disputeId: uuid("dispute_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  actorId: text("actor_id").notNull(),
+  kind: text({ enum: ["note", "inbound", "outbound", "draft"] }).notNull(),
+  channel: text({ enum: ["email", "phone", "meeting", "other"] }),
+  body: varchar({ length: 4000 }).notNull(),
+  subject: varchar({ length: 200 }),
+  recipient: varchar({ length: 254 }),
+  strategy: text({ enum: ["request_evidence", "clarify_position", "discuss_settlement"] }),
+  caseVersion: integer("case_version"),
+  balancePaise: bigint("balance_paise", { mode: "bigint" }),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.disputeId, table.id] }),
+  index("dispute_activity_date_idx").on(table.organizationId, table.disputeId, table.createdAt.desc(), table.id.desc()),
+  foreignKey({ name: "dispute_activity_case_fk", columns: [table.organizationId, table.disputeId],
+    foreignColumns: [disputes.organizationId, disputes.id] }).onDelete("cascade"),
+  check("dispute_activity_kind_check", sql`${table.kind} in ('note','inbound','outbound','draft')
+    and (${table.kind}='draft')=(${table.caseVersion} is not null and ${table.balancePaise} is not null and ${table.recipient} is not null
+      and ${table.strategy} is not null and ${table.subject} is not null)
+    and (${table.approvedAt} is null)=(${table.approvedBy} is null)`),
+]);
+
+export const disputeResolutions = payflow.table("dispute_resolutions", {
+  organizationId: uuid("organization_id").notNull(),
+  disputeId: uuid("dispute_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  outcome: text({ enum: ["agreement", "corrected", "payment_verified", "withdrawn", "other"] }).notNull(),
+  note: varchar({ length: 1000 }).notNull(),
+  agreedPaise: bigint("agreed_paise", { mode: "bigint" }),
+  dueOn: date("due_on"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.disputeId] }),
+  foreignKey({ name: "dispute_resolution_case_fk", columns: [table.organizationId, table.disputeId],
+    foreignColumns: [disputes.organizationId, disputes.id] }).onDelete("cascade"),
+  check("dispute_resolution_terms_check", sql`(${table.outcome}='agreement' and ${table.agreedPaise} is not null and ${table.agreedPaise}>=0
+    and ${table.dueOn} is not null) or (${table.outcome} in ('corrected','payment_verified','withdrawn','other')
+    and ${table.agreedPaise} is null and ${table.dueOn} is null)`),
 ]);
 
 export const riskCategories = ["low", "medium", "high", "insufficient"] as const;
@@ -511,6 +597,7 @@ export const collectionRuns = payflow.table("collection_runs", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   source: text({ enum: ["legacy", "manual", "scheduled"] }).notNull().default("legacy"),
   language: text({ enum: ["en", "ta"] }).notNull().default("en"),
+  workflowTone: text("workflow_tone", { enum: ["auto", "formal"] }),
   outcome: varchar({ length: 40 }),
   promptTokens: integer("prompt_tokens"),
   completionTokens: integer("completion_tokens"),
@@ -702,7 +789,7 @@ export const approvalEvents = payflow.table("approval_events", {
 export * from "./identity.js";
 
 export const actionCategories = ["overdue_invoice", "high_risk", "upcoming_deadline", "pending_approval", "unmatched_bank",
-  "broken_promise", "unresolved_dispute", "cash_shortage", "failed_automation"] as const;
+  "broken_promise", "unresolved_dispute", "cash_shortage", "failed_automation", "workflow_task"] as const;
 export const actionPriorities = ["routine", "medium", "high", "critical"] as const;
 export const actionStatuses = ["open", "in_progress", "snoozed", "completed", "dismissed", "resolved"] as const;
 
@@ -738,7 +825,7 @@ export const actionTasks = payflow.table("action_tasks", {
   index("action_task_queue_idx").on(table.organizationId, table.status, table.score, table.dueDate, table.id),
   index("action_task_assignee_idx").on(table.organizationId, table.assignee, table.status),
   check("action_task_category_check", sql`${table.category} in ('overdue_invoice','high_risk','upcoming_deadline','pending_approval',
-    'unmatched_bank','broken_promise','unresolved_dispute','cash_shortage','failed_automation')`),
+    'unmatched_bank','broken_promise','unresolved_dispute','cash_shortage','failed_automation','workflow_task')`),
   check("action_task_priority_check", sql`${table.priority} in ('routine','medium','high','critical') and ${table.score} between 0 and 100`),
   check("action_task_status_check", sql`${table.status} in ('open','in_progress','snoozed','completed','dismissed','resolved')
     and ((${table.status}='snoozed')=(${table.snoozedUntil} is not null))`),
@@ -793,3 +880,179 @@ export const actionCashPlans = payflow.table("action_cash_plans", {
   actorId: text("actor_id").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 }, (table) => [check("action_cash_plan_amount_check", sql`${table.cashPaise} >= 0 and ${table.outflowsPaise} >= 0`)]);
+
+export const workflows = payflow.table("workflows", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  id: uuid().notNull().defaultRandom(),
+  version: integer().notNull().default(1),
+  name: varchar({ length: 120 }).notNull(),
+  trigger: text().notNull(),
+  actorId: text("actor_id").notNull(),
+  activeSince: timestamp("active_since", { withTimezone: true }),
+  nextAt: timestamp("next_at", { withTimezone: true }),
+  scannedOn: date("scanned_on"),
+  creationKey: uuid("creation_key").notNull(),
+  creationHash: varchar("creation_hash", { length: 64 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("workflow_create_key_unique").on(table.organizationId, table.creationKey),
+  index("workflow_active_trigger_idx").on(table.organizationId, table.trigger).where(sql`${table.activeSince} is not null`),
+  index("workflow_schedule_idx").on(table.nextAt).where(sql`${table.nextAt} is not null`),
+]);
+
+export const workflowVersions = payflow.table("workflow_versions", {
+  organizationId: uuid("organization_id").notNull(),
+  workflowId: uuid("workflow_id").notNull(),
+  version: integer().notNull(),
+  actorId: text("actor_id").notNull(),
+  definition: jsonb().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.workflowId, table.version] }),
+  foreignKey({ name: "workflow_version_tenant_fk", columns: [table.organizationId, table.workflowId],
+    foreignColumns: [workflows.organizationId, workflows.id] }).onDelete("cascade"),
+]);
+
+export const workflowStatuses = ["queued", "running", "waiting_approval", "succeeded", "skipped", "failed", "cancelled"] as const;
+export const workflowExecutions = payflow.table("workflow_executions", {
+  organizationId: uuid("organization_id").notNull(),
+  workflowId: uuid("workflow_id").notNull(),
+  id: uuid().notNull().defaultRandom(),
+  version: integer().notNull(),
+  actorId: text("actor_id").notNull(),
+  occurrence: text().notNull(),
+  resourceId: uuid("resource_id"),
+  invoiceId: uuid("invoice_id"),
+  customerId: uuid("customer_id"),
+  status: text({ enum: workflowStatuses }).notNull().default("queued"),
+  cursor: integer().notNull().default(0),
+  attempts: integer().notNull().default(0),
+  matched: boolean(),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  deadline: timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp() + interval '38 days'`),
+  collectionRunId: uuid("collection_run_id"),
+  approvalRequestId: uuid("approval_request_id"),
+  log: jsonb().$type<{ at: string; step: number; event: string; data?: Record<string, unknown> }[]>().notNull().default([]),
+  error: text(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  unique("workflow_occurrence_unique").on(table.organizationId, table.workflowId, table.occurrence),
+  index("workflow_history_idx").on(table.organizationId, table.workflowId, table.createdAt.desc(), table.id.desc()),
+  index("workflow_execution_due_idx").on(table.availableAt).where(sql`${table.status} in ('queued','running','waiting_approval')`),
+  foreignKey({ name: "workflow_execution_version_tenant_fk", columns: [table.organizationId, table.workflowId, table.version],
+    foreignColumns: [workflowVersions.organizationId, workflowVersions.workflowId, workflowVersions.version] }).onDelete("cascade"),
+  foreignKey({ name: "workflow_execution_collection_tenant_fk", columns: [table.organizationId, table.collectionRunId],
+    foreignColumns: [collectionRuns.organizationId, collectionRuns.id] }),
+  foreignKey({ name: "workflow_execution_approval_tenant_fk", columns: [table.organizationId, table.approvalRequestId],
+    foreignColumns: [approvalRequests.organizationId, approvalRequests.id] }),
+  check("workflow_execution_state_check", sql`${table.status} in ('queued','running','waiting_approval','succeeded','skipped','failed','cancelled')
+    and ${table.cursor} between 0 and 16 and ${table.attempts} between 0 and 3`),
+]);
+
+export const cashCategories = ["salary", "rent", "supplier", "utilities", "software", "tax", "loan", "other", "income"] as const;
+export const cashFrequencies = ["once", "weekly", "monthly", "quarterly", "yearly"] as const;
+
+export const cashSettings = payflow.table("cash_settings", {
+  organizationId: uuid("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  version: integer().notNull().default(1),
+  openingPaise: numeric("opening_paise", { precision: 30, scale: 0 }),
+  baselineNetPaise: numeric("baseline_net_paise", { precision: 30, scale: 0 }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  assumptions: jsonb().$type<Record<string, { rateBps: number; delayDays: number }>>(),
+}, (table) => [
+  check("cash_confirmation_complete", sql`(${table.openingPaise} is null)=(${table.confirmedAt} is null)
+    and (${table.baselineNetPaise} is null)=(${table.confirmedAt} is null) and ${table.version}>0`),
+]);
+
+export const cashEntries = payflow.table("cash_entries", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  id: uuid().notNull().defaultRandom(),
+  name: varchar({ length: 120 }).notNull(),
+  category: text({ enum: cashCategories }).notNull(),
+  amountPaise: bigint("amount_paise", { mode: "bigint" }).notNull(),
+  dueOn: date("due_on").notNull(),
+  frequency: text({ enum: cashFrequencies }).notNull(),
+  endsOn: date("ends_on"),
+  version: integer().notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  index("cash_entry_due_idx").on(table.organizationId, table.dueOn),
+  check("cash_entry_category_check", sql`${table.category} in ('salary','rent','supplier','utilities','software','tax','loan','other','income')`),
+  check("cash_entry_schedule_check", sql`${table.frequency} in ('once','weekly','monthly','quarterly','yearly')
+    and (${table.endsOn} is null or (${table.frequency}<>'once' and ${table.endsOn}>=${table.dueOn}))
+    and ${table.amountPaise}>0 and ${table.version}>0 and (${table.category}<>'income' or ${table.frequency}='once')`),
+]);
+
+export const cashOccurrences = payflow.table("cash_occurrences", {
+  organizationId: uuid("organization_id").notNull(),
+  entryId: uuid("entry_id").notNull(),
+  dueOn: date("due_on").notNull(),
+  state: text({ enum: ["settled", "cancelled"] }).notNull(),
+  settledOn: date("settled_on"),
+  amountPaise: bigint("amount_paise", { mode: "bigint" }).notNull(),
+  category: text({ enum: cashCategories }).notNull(),
+  name: varchar({ length: 120 }).notNull(),
+  actorId: text("actor_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.entryId, table.dueOn] }),
+  foreignKey({ name: "cash_occurrence_entry_tenant_fk", columns: [table.organizationId, table.entryId],
+    foreignColumns: [cashEntries.organizationId, cashEntries.id] }).onDelete("cascade"),
+  index("cash_settlement_idx").on(table.organizationId, table.settledOn).where(sql`${table.state}='settled'`),
+  check("cash_occurrence_state_check", sql`${table.state} in ('settled','cancelled')
+    and (${table.state}='settled')=(${table.settledOn} is not null) and ${table.amountPaise}>0`),
+]);
+
+export const cashInvoiceDates = payflow.table("cash_invoice_dates", {
+  organizationId: uuid("organization_id").notNull(),
+  invoiceId: uuid("invoice_id").notNull(),
+  expectedOn: date("expected_on").notNull(),
+  actorId: text("actor_id").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.invoiceId] }),
+  foreignKey({ name: "cash_invoice_date_tenant_fk", columns: [table.organizationId, table.invoiceId],
+    foreignColumns: [invoices.organizationId, invoices.id] }).onDelete("cascade"),
+]);
+
+export const cashSnapshots = payflow.table("cash_snapshots", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  id: uuid().notNull().defaultRandom(),
+  actorId: text("actor_id").notNull(),
+  asOf: date("as_of").notNull(),
+  days: integer().notNull(),
+  report: jsonb().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.id] }),
+  index("cash_snapshot_history_idx").on(table.organizationId, table.createdAt.desc(), table.id.desc()),
+  check("cash_snapshot_horizon_check", sql`${table.days} in (7,30,60,90)`),
+]);
+
+export const cashCommands = payflow.table("cash_commands", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  key: uuid().notNull(),
+  hash: varchar({ length: 64 }).notNull(),
+  result: jsonb().notNull(),
+}, (table) => [primaryKey({ columns: [table.organizationId, table.key] })]);
+
+export const reportConfigurations = payflow.table("report_configurations", {
+  organizationId: uuid("organization_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  id: uuid().defaultRandom().notNull(),
+  name: varchar({ length: 80 }).notNull(),
+  kind: text().notNull(),
+  filters: jsonb().notNull(),
+  nextAt: timestamp("next_at", { withTimezone: true }),
+  generatedAt: timestamp("generated_at", { withTimezone: true }),
+  summary: jsonb(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.actorId, t.id] }),
+  unique("report_config_name").on(t.organizationId, t.actorId, t.name),
+  foreignKey({ columns: [t.organizationId, t.actorId], foreignColumns: [member.organizationId, member.userId] }).onDelete("cascade"),
+  index("report_config_due").on(t.nextAt).where(sql`${t.nextAt} is not null`),
+]);

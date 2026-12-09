@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
 import { ApiBody, ApiQuery, ApiTags } from "@nestjs/swagger";
-import { asc, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, asc, eq, sql } from "@payflow/db/queries";
 import { reminderDrafts } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { calendarDate, object, uuidPipe } from "../receivables/input.js";
@@ -20,7 +20,7 @@ function queue(org: string, date: string) {
       i.balance_paise::text as "balancePaise",(${date}::date-i.due_date) as "daysOverdue",
       a.category as risk,a.score,
       exists(select 1 from payflow.disputes d where d.organization_id=i.organization_id and d.invoice_id=i.id
-        and d.status in ('open','in_review')) as disputed,
+        and d.status in (${activeDisputeStatusSql})) as disputed,
       c.collection_preference as preference,c.email is not null as "hasEmail",
       (i.due_date<${date}::date-30 or a.category='high') is true as "highPriority"
     from payflow.invoices i join payflow.customers c on c.organization_id=i.organization_id and c.id=i.customer_id

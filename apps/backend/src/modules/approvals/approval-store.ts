@@ -25,8 +25,14 @@ export async function approvalVersion(tx: Transaction, request: ApprovalRequest)
 }
 
 export async function submitApproval(tx: Transaction, org: string, actor: string, proposal: Proposal, options:
-  { key?: string; sourceKey?: string; agentRunId?: string } = {}) {
+  { key?: string; sourceKey?: string; agentRunId?: string; workflow?: boolean } = {}) {
   const { key } = options;
+  if (isReminder(proposal.type) && !options.workflow) {
+    const { rows: [managed] } = await tx.execute(sql`select 1 from payflow.reminder_drafts d
+      join payflow.collection_runs r on r.organization_id=d.organization_id and r.id=d.run_id
+      where d.organization_id=${org} and d.id=${proposal.resourceId} and r.workflow_tone is not null`);
+    if (managed) throw new ConflictException("This reminder is managed by its workflow approval step");
+  }
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"approval-submit:" + org + ":" + (key ?? proposal.resourceId)},0))`);
   if (key) {
     const [prior] = await tx.select().from(approvalRequests).where(and(eq(approvalRequests.organizationId, org), eq(approvalRequests.creationKey, key)));

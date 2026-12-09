@@ -141,6 +141,34 @@
       "when": 1796559814100,
       "tag": "0019_action_center",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796705279388,
+      "tag": "0020_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796707812523,
+      "tag": "0021_cash_flow",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796725383639,
+      "tag": "0022_dispute_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796792394970,
+      "tag": "0023_reports",
+      "breakpoints": true
     }
   ]
 }

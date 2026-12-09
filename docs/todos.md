@@ -4,9 +4,13 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
+- The 9 December 2026 working-tree review found 12 of 16 workspace modules implemented, three partially implemented, and one pending. The [workspace inventory](#workspace-expansion) includes local changes through Disputes. This review checked source, routes, migrations, and test coverage. The test results below belong to their recorded checkpoints.
 - The 6 December 2026 checkpoint on `sanjay` builds on `aba8292` (Expand PayFlow workspace and receivables management). It includes Payments, Bank Reconciliation, Risk Intelligence, AI Collection, the Approval Center, and the Action Center. Apply migrations `0014` through `0019_action_center.sql` when upgrading from the previous workspace checkpoint.
 - The checkpoint passed 43 Node tests, including the Chromium workflows, and two Action Center Python tests. PostgreSQL migration and replay, TypeScript checks, the Next.js Webpack production build, and worker smoke tests also passed. Windows Application Control blocked four existing Python suites during import.
 - The latest recorded hosted checkpoint is `68ca25e`. Its [baseline checks](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and [live release demo](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed. Hosted verification of the current expansion is pending.
+- Workflow Automation adds migration `0020_workflows.sql`. Apply it before starting the upgraded backend. [Workflow contract](architecture/workflows.md)
+- Cash Flow Intelligence adds migration `0021_cash_flow.sql`. Apply it before starting the upgraded backend. [Cash Flow contract](architecture/cash-flow.md)
+- Payment Dispute Management adds migration `0022_dispute_management.sql`. Apply it before starting the upgraded backend. [Dispute contract](architecture/disputes.md)
 - Open release work includes hosted verification, persistent staging, live invoice extraction and AI recommendations, Redis-backed reminder delivery, and the Jest/Vitest suites from the original test plan. See the [workspace module checklist](architecture/workspace-expansion.md#module-checklist) and the [local runbook](runbooks/local-development.md).
 
 ## Current codebase
@@ -16,26 +20,38 @@ PayFlow AI helps Indian MSMEs manage receivables from invoice issuance and parti
 | Layer | Implementation |
 | --- | --- |
 | Frontend | `apps/frontend` uses Next.js App Router, React, TypeScript, Tailwind CSS, CSS modules, and Lucide. Workspace views load organization-scoped API data. shadcn/ui, TanStack Query, and Recharts remain part of the proposed stack. |
-| API and jobs | `apps/backend` is the NestJS modular monolith. Better Auth handles sessions, organization memberships, roles, and invitations. Business APIs live under `/api/v1/orgs/:orgId`, with OpenAPI at `/api/v1/docs-json`. NestJS runs recurring invoice, risk assessment, collection, approval, and Action Center workers. BullMQ coordinates email delivery. |
-| Data | `packages/db` holds the PostgreSQL/Drizzle schema and migrations through `0019_action_center.sql`. Tenant-owned queries and relationships carry organization scope. Money uses integer INR paise. Receipt, reconciliation, risk scheduling, and Action Center refresh signals commit with the financial operations that produce them. |
+| API and jobs | `apps/backend` is the NestJS modular monolith. Better Auth handles sessions, organization memberships, roles, and invitations. Business APIs live under `/api/v1/orgs/:orgId`, with OpenAPI at `/api/v1/docs-json`. NestJS runs recurring invoice, risk assessment, collection, approval, Action Center, and workflow workers. BullMQ coordinates email delivery. |
+| Data | `packages/db` holds the PostgreSQL/Drizzle schema and migrations through `0022_dispute_management.sql`. Tenant-owned queries and relationships carry organization scope. Money uses integer INR paise. Workflow events and receivables refresh signals commit with the financial operations that produce them. |
 | AI | `services/ai` serves FastAPI with CrewAI and scoped MCP tools for collections. The implemented provider is Groq. The service also generates optional aggregate Overview commentary and suggests fields from invoice PDFs and images. Reviewed intake creates drafts through NestJS. Reminder delivery requires human approval of the exact recipient and revision, followed by execution-time eligibility and permission checks. |
 | Infrastructure and tests | Local Compose runs PostgreSQL, Redis, and Mailpit. TypeScript uses pnpm workspaces and Python uses uv. GitHub Actions defines baseline checks and an opt-in live Groq demo. Current suites use Node's test runner, Python `unittest`, and Playwright inside backend tests. |
 
 ## Workspace expansion
 
+The following 12 modules have dedicated Next.js pages backed by organization-scoped APIs. Foundations and identity/tenancy are also implemented and tracked separately in Phases 1 and 2.
+
 | Workflow | Available now | Open work |
 | --- | --- | --- |
 | Action Center | Responsive workspace with nine task categories, deterministic priorities, List and Kanban views, assignment and progress tracking, notifications, history, and seven-day cash planning. Tasks resolve when source conditions clear. | Hosted verification of the recommendation provider. |
-| Overview | Date-filtered KPIs and comparisons, trends, aging, risk reasons, priority queues, collection activity, transactions, drill-downs, CSV, and optional audited AI insights. Versioned rules estimate receivables inflows over 7, 30, and 60 days. | Net cash projections depend on cash balances and expenses. |
+| Overview | Date-filtered KPIs and comparisons, trends, aging, risk reasons, priority queues, collection activity, transactions, drill-downs, CSV, and optional audited AI insights. | Hosted verification of the expanded dashboard. |
 | Customers | Customer 360, searchable and sortable directory, CSV import/export, contacts, notes, payment promises, archival, and linked history. | Customer documents. |
 | Invoices | Searchable register, GST and discounts, independent document and payment states, PDFs, private attachments, CSV intake, reviewed AI extraction, recurring drafts, credits, write-offs, and activity history. | Live extraction verification against the deployment provider. |
 | Payments | Dashboard, searchable register, six payment methods, transaction references, multi-invoice allocation, unallocated credit, private evidence, receipt PDFs, CSV export, and audited reversals. Settled invoices invalidate earlier reminders. | Automated processor ingestion is a separate integration. |
 | Reconciliation | Mapped bank CSV import, duplicate detection, deterministic suggestions, manual and split matches, existing-payment links, exclusion, notes, and authorized unmatching. | Live bank feeds are outside the CSV workflow. |
 | Risk Intelligence | Customer and invoice scores, explicit missing-history ranges, category and trend charts, historical factor breakdowns, configurable thresholds, durable reassessment, and a read-only explanation agent. | Live model verification for the explanation agent. |
-| Disputes | Invoice-level dispute transitions and history. | Organization-wide dispute register with evidence. |
-| AI and automation | Organization-wide collection queue, bilingual reminders, scheduled draft-only follow-ups, communication and promise views, and agent activity with token usage. | Configurable cross-module workflows and live provider verification. |
+| Disputes | Dispute register, evidence attachments, partial claims, lifecycle, correspondence approval, and negotiated resolution history. | Verify dispute assistance against the deployment AI provider. |
+| AI Collection | Organization-wide collection queue, English and Tamil reminder drafts, scheduled follow-ups, and agent activity. | Verify the expanded flow with the deployment model and mail transport. |
+| Workflows | Rule builder, templates, version history, previews, scheduled and event-driven runs, and approval-gated reminder delivery. | Verify the overdue workflow with the deployment model and Redis-backed delivery. |
 | Approval Center | Six request types, immutable versions, role and tenant checks, two-person review for sensitive actions, queued execution, and audited outcomes. | Live Redis-backed email delivery verification. |
-| Reporting and administration | Overview analytics and CSV, profile-menu organization controls and invitations, and persisted financial and AI audit history. | Dedicated Cash Flow, Reports, Team Management, Audit Logs, and Settings. |
+| Cash Flow | Confirmed cash, recurring expenses, other income, 7/30/60/90-day scenario forecasts, what-if simulation, and snapshots. | Verify explanations against the deployment AI provider. |
+
+Four navigation entries still use the shared placeholder page. Existing capabilities and remaining work are listed below.
+
+| Module | Status | Available today | Remaining work |
+| --- | --- | --- | --- |
+| Reports | Partial | Overview provides aging, date-filtered analytics, and CSV export. | Build the reporting workspace with customer filters, collection performance, payment behavior, and CSV/PDF reports. |
+| Team Management | Partial | Better Auth manages memberships and roles. Managers can invite members from the profile menu. | Add the member directory, role changes, and member status controls. |
+| Audit Logs | Partial | Financial changes, approvals, and AI activity have persisted history accessible in individual workflows. | Add organization-wide audit browsing, search, and filtering. |
+| Settings | Pending | The profile menu provides basic organization controls. | Build the settings workspace for organization preferences, security, and integrations. |
 
 See the contracts for [Customer 360](architecture/customers.md#customer-360), [enterprise invoices](architecture/receivables.md#enterprise-invoice-contract), [Payments](architecture/payments.md), [Reconciliation](architecture/reconciliation.md), [Risk Intelligence](architecture/risk-intelligence.md), [Overview](architecture/financial-intelligence.md#overview-dashboard-contract), [AI Collection](architecture/collection-workspace.md), the [Approval Center](architecture/approval-center.md), and the [Action Center](architecture/action-center.md).
 
@@ -95,6 +111,9 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Add invoice PDFs, atomic CSV draft import, recurring drafts, and AI-assisted intake with human verification.
 - [x] Build the Payments workspace and API with a dashboard, record and allocate flows, receipts, evidence, CSV export, audited reversals, and reminder invalidation.
 - [x] Build Bank Reconciliation with mapped CSV preview, duplicate tracking, explainable scores, confirmed and manual matches, split allocations, exclusions, notes, and audited unmatching.
+- [x] Add Payment Dispute Management with case metrics, full and partial claims, private evidence, assigned reviewers, correspondence approval, negotiated resolution, and official MSME escalation guidance.
+- [ ] Verify the dispute assistant against the provider configured for deployment.
+- [x] Verify the dispute workflow on an isolated PostgreSQL instance. On 9 December 2026 all six Disputes tests passed, including cross-tenant evidence access, approval, partial exposure, negotiated resolution, stale AI briefs, and the mobile and desktop Chromium flow. The full Python suite passed with mocked provider responses.
 - [ ] Verify AI-assisted invoice extraction against the provider configured for deployment.
 
 ### Phase 3 verification
@@ -115,6 +134,8 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Build deterministic 7-, 30-, and 60-day forecasts with visible assumptions and disputed amounts.
 - [x] Verify calculations against fixed fixtures and review desktop and mobile layouts.
 - [x] Build Risk Intelligence with a five-factor deterministic engine, dashboard, detail pages, snapshots, configurable thresholds, scheduled reassessment, and grounded explanation agent.
+- [x] Build Cash Flow Intelligence with 7-, 30-, 60-, and 90-day scenarios, income and recurring expense plans, cash checkpoints, snapshots, and read-only simulations.
+- [ ] Verify Cash Flow explanations against the deployment AI provider.
 - [ ] Run the Risk Intelligence explanation agent against the configured deployment model.
 
 ### Phase 4 verification
@@ -139,7 +160,9 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Build the AI Collection workspace with scoped MCP context, bilingual templates, approval requests, scheduled agent runs and retries, communication limits, and token usage.
 - [x] Implement the [Approval Center](architecture/approval-center.md) with six request types, immutable versions, tenant-scoped audit history, two-person review of sensitive actions, and separate execution outcomes.
 - [x] Implement the [Action Center](architecture/action-center.md) with event-driven task projection, deterministic priority, list and Kanban views, assignments, notifications, and seven-day shortage monitoring.
+- [x] Implement [Workflow Automation](architecture/workflows.md) with a structured builder, templates, version history, synthetic previews, scheduled and event-driven execution, and approval-gated delivery.
 - [ ] Run the expanded AI Collection flow against the configured live provider and deployment mail transport.
+- [ ] Verify the formal overdue workflow against the deployment AI provider and Redis-backed reminder delivery.
 
 ### Phase 5 verification
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { riskAssessments, riskSchedules, riskThresholds } from "@payflow/db/schema";
 import type { Transaction } from "../identity/tenant-access.js";
 import { calculateRisk, defaultThresholds, riskVersion, type Behavior, type InvoiceEvidence } from "./risk-engine.js";
@@ -35,7 +35,7 @@ export async function evidenceFor(tx: Transaction, org: string, customer: string
       select i.id,i.number,i.due_date::text as "dueDate",i.total_paise::text as "totalPaise",i.balance_paise::text as "balancePaise",
         case when paid.cash>=i.total_paise then paid.settled_on::text end as "settledOn",
         exists(select 1 from payflow.disputes d where d.organization_id=i.organization_id and d.invoice_id=i.id
-          and d.status in ('open','in_review')) as disputed
+          and d.status in (${activeDisputeStatusSql})) as disputed
       from own_invoices i left join paid on paid.invoice_id=i.id
     ), promises as (
       select count(*)::int as "eligiblePromises",

@@ -1,76 +1,134 @@
 import type { IncomingMessage } from "node:http";
-import { BadRequestException, Body, Controller, Get, HttpCode, Module, Param, Post, Query, Req, type DynamicModule } from "@nestjs/common";
-import { ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiOkResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Get, Header, HttpCode, Module, Param, Post, Query, Req, StreamableFile,
+  UploadedFile, UseInterceptors, type DynamicModule } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { ApiBody, ApiConsumes, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { disputeCategories, disputeEvidenceKinds, disputePriorities, disputeStatuses } from "@payflow/db/schema";
+import { insightsEnabled } from "../analytics/overview-insights.js";
 import { TenantAccess, type Identity } from "../identity/tenant-access.js";
-import { identifier, object, pagination, requiredText, uuidPipe } from "../receivables/input.js";
-import { ApiTenantAccess, idSchema, listSchema, recordSchema, textSchema, timeSchema } from "../receivables/openapi.js";
+import { documentUploadLimits, invoiceFile } from "../invoices/invoice-records.js";
+import { identifier, object, pagination, uuidPipe } from "../receivables/input.js";
+import { ApiTenantAccess, idSchema, positivePaiseSchema } from "../receivables/openapi.js";
+import { DisputeAssistant } from "./dispute-assistant.js";
+import { activityInput, assignmentInput, dashboardInput, draftInput, evidenceInput, openInput, transitionInput, version } from "./dispute-input.js";
 import { DisputesService } from "./disputes.service.js";
 
-const state = { type: "string", enum: ["open", "in_review", "resolved", "rejected"] };
-const disputeFields = { id: idSchema, organizationId: idSchema, invoiceId: idSchema, reason: textSchema,
-  status: state, createdAt: timeSchema, updatedAt: timeSchema };
-const disputeDetail = recordSchema({ ...disputeFields, history: { type: "array", items: recordSchema({
-  organizationId: idSchema, disputeId: idSchema, sequence: { type: "integer" }, actorId: textSchema,
-  fromStatus: { ...state, nullable: true }, toStatus: state, note: { ...textSchema, nullable: true }, createdAt: timeSchema,
-}) } });
-
-@ApiTags("Disputes")
+@ApiTags("Payment Disputes")
 @ApiTenantAccess()
 @Controller("orgs/:orgId/disputes")
 class DisputesController {
-  constructor(private readonly disputes: DisputesService) {}
+  constructor(private readonly disputes: DisputesService, private readonly assistant: DisputeAssistant) {}
 
   @Get()
+  @Header("Cache-Control", "private, no-store")
   @ApiQuery({ name: "invoiceId", required: false, type: String })
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "after", required: false, type: String })
-  @ApiOkResponse({ schema: listSchema(recordSchema(disputeFields)) })
-  list(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
+  list(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string,
     @Query("limit") rawLimit?: unknown, @Query("after") rawAfter?: unknown, @Query("invoiceId") rawInvoice?: unknown) {
     const { limit, after } = pagination(rawLimit, rawAfter);
-    return this.disputes.list(request.headers, orgId, limit, after,
-      rawInvoice === undefined ? undefined : identifier(rawInvoice, "invoiceId"));
+    return this.disputes.list(req.headers, org, limit, after, rawInvoice === undefined ? undefined : identifier(rawInvoice, "Invoice"));
   }
 
-  @Get(":disputeId")
-  @ApiOkResponse({ schema: disputeDetail })
-  get(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
-    @Param("disputeId", uuidPipe) disputeId: string) {
-    return this.disputes.get(request.headers, orgId, disputeId);
+  @Get("dashboard")
+  @Header("Cache-Control", "private, no-store")
+  @ApiQuery({ name: "status", required: false, enum: ["active", "all", ...disputeStatuses] })
+  @ApiQuery({ name: "category", required: false, enum: disputeCategories.slice() })
+  @ApiQuery({ name: "priority", required: false, enum: disputePriorities.slice() })
+  @ApiQuery({ name: "search", required: false, type: String })
+  @ApiQuery({ name: "after", required: false, type: String })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  dashboard(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Query() query: Record<string, unknown>) {
+    return this.disputes.dashboard(req.headers, org, dashboardInput(query));
+  }
+
+  @Get(":id")
+  @Header("Cache-Control", "private, no-store")
+  async get(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string,
+    @Query("after") after?: unknown) {
+    return { ...await this.disputes.get(req.headers, org, id, 30, after === undefined ? undefined : identifier(after, "Timeline cursor")),
+      aiEnabled: insightsEnabled() };
   }
 
   @Post()
-  @ApiCreatedResponse({ schema: disputeDetail })
-  @ApiConflictResponse({ description: "The invoice is a draft, paid, or already has an active dispute." })
-  @ApiBody({ schema: { type: "object", required: ["invoiceId", "reason"], additionalProperties: false,
-    properties: { invoiceId: { type: "string", format: "uuid" }, reason: { type: "string", maxLength: 1000 } } } })
-  open(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string, @Body() body: unknown) {
-    const value = object(body, ["invoiceId", "reason"]);
-    return this.disputes.open(request.headers, orgId, identifier(value.invoiceId, "invoiceId"),
-      requiredText(value.reason, "Reason", 1000));
+  @ApiBody({ schema: { type: "object", required: ["invoiceId", "reason"], properties: {
+    invoiceId: idSchema, reason: { type: "string", maxLength: 1000 }, amountPaise: positivePaiseSchema,
+    category: { type: "string", enum: disputeCategories.slice() }, priority: { type: "string", enum: disputePriorities.slice() },
+    assignee: { type: "string", nullable: true },
+  } } })
+  open(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Body() body: unknown) {
+    return this.disputes.open(req.headers, org, openInput(body));
   }
 
-  @Post(":disputeId/transition")
+  @Post(":id/assign")
   @HttpCode(200)
-  @ApiOkResponse({ schema: disputeDetail })
-  @ApiConflictResponse({ description: "The dispute cannot move to the requested status." })
-  @ApiBody({ schema: { type: "object", required: ["status", "note"], additionalProperties: false,
-    properties: { status: { type: "string", enum: ["in_review", "resolved", "rejected"] },
-      note: { type: "string", maxLength: 1000 } } } })
-  transition(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) orgId: string,
-    @Param("disputeId", uuidPipe) disputeId: string, @Body() body: unknown) {
-    const { status, note } = object(body, ["status", "note"]);
-    if (status !== "in_review" && status !== "resolved" && status !== "rejected") {
-      throw new BadRequestException("Enter a valid target status");
-    }
-    return this.disputes.transition(request.headers, orgId, disputeId, status, requiredText(note, "Note", 1000));
+  assign(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string, @Body() body: unknown) {
+    return this.disputes.assign(req.headers, org, id, assignmentInput(body));
+  }
+
+  @Post(":id/transition")
+  @HttpCode(200)
+  @ApiBody({ schema: { type: "object", required: ["status", "note"], properties: { status: { type: "string", enum: disputeStatuses.slice() },
+    note: { type: "string", maxLength: 1000 }, version: { type: "integer" }, outcome: { type: "string" },
+    agreedPaise: { type: "string" }, dueOn: { type: "string", format: "date" },
+  } } })
+  transition(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string, @Body() body: unknown) {
+    return this.disputes.transition(req.headers, org, id, transitionInput(body));
+  }
+
+  @Post(":id/activity")
+  activity(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string, @Body() body: unknown) {
+    return this.disputes.activity(req.headers, org, id, activityInput(body));
+  }
+
+  @Post(":id/drafts")
+  draft(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string, @Body() body: unknown) {
+    return this.disputes.draft(req.headers, org, id, draftInput(body));
+  }
+
+  @Post(":id/drafts/:draftId/approve")
+  @HttpCode(200)
+  approve(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string,
+    @Param("draftId", uuidPipe) draftId: string, @Body() body: unknown) {
+    return this.disputes.approve(req.headers, org, id, draftId, version(object(body, ["version"]).version));
+  }
+
+  @Post(":id/evidence")
+  @UseInterceptors(FileInterceptor("file", documentUploadLimits))
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({ schema: { type: "object", required: ["file", "kind"], properties: {
+    file: { type: "string", format: "binary" }, kind: { type: "string", enum: disputeEvidenceKinds.slice() },
+    summary: { type: "string", maxLength: 600 },
+  } } })
+  attach(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string,
+    @Body() body: unknown, @UploadedFile() file: Parameters<typeof invoiceFile>[0]) {
+    return this.disputes.attach(req.headers, org, id, evidenceInput(body), file);
+  }
+
+  @Get(":id/evidence/:document")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @Header("Content-Security-Policy", "default-src 'none'; sandbox")
+  async download(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string,
+    @Param("document", uuidPipe) document: string) {
+    const file = await this.disputes.download(req.headers, org, id, document);
+    return new StreamableFile(file.content, { type: file.mediaType, disposition: `attachment; filename="${file.name}"` });
+  }
+
+  @Post(":id/assistant")
+  @HttpCode(200)
+  assist(@Req() req: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string, @Body() body: unknown) {
+    object(body, []);
+    return this.assistant.generate(req.headers, org, id);
   }
 }
 
 @Module({ controllers: [DisputesController] })
 export class DisputesModule {
   static register(identity: Identity): DynamicModule {
-    return { module: DisputesModule,
-      providers: [{ provide: DisputesService, useValue: new DisputesService(new TenantAccess(identity)) }] };
+    return { module: DisputesModule, providers: [
+      { provide: DisputesService, useValue: new DisputesService(new TenantAccess(identity)) },
+      { provide: DisputeAssistant, useValue: new DisputeAssistant(identity) },
+    ] };
   }
 }

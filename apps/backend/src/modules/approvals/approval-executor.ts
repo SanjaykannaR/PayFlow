@@ -73,8 +73,7 @@ export async function executeApproval(tx: Transaction, reconciliation: Reconcili
     return { deliveryId: null, outcome: proposal.operation === "confirm" ? "Reconciliation confirmed" : "Bank transaction unmatched" };
   }
   if (type === "dispute_escalation") {
-    const dispute = current.evidence.dispute as { status: string };
-    if (dispute.status === "open") await transitionDispute(tx, org, actor, resourceId, "in_review", proposal.reason!);
+    await transitionDispute(tx, org, actor, resourceId, "escalated", proposal.reason!);
     await recordEvent(tx, { organizationId: org, actorId: actor, resourceId, action: "dispute.escalated",
       metadata: { approvalRequestId: request.id } });
     return { deliveryId: null, outcome: "Dispute escalated for internal review" };

@@ -4,6 +4,7 @@ export const categories = {
   overdue_invoice: "Overdue invoices", high_risk: "High-risk customers", upcoming_deadline: "Upcoming payment deadlines",
   pending_approval: "Pending AI approvals", unmatched_bank: "Unmatched bank transactions", broken_promise: "Broken payment promises",
   unresolved_dispute: "Unresolved disputes", cash_shortage: "Potential cash shortages", failed_automation: "Failed automations",
+  workflow_task: "Workflow tasks",
 };
 export const priorities = { critical: "Critical", high: "High", medium: "Medium", routine: "Routine" };
 export const statuses = { open: "Open", in_progress: "In progress", snoozed: "Snoozed", completed: "Completed",
@@ -11,8 +12,8 @@ export const statuses = { open: "Open", in_progress: "In progress", snoozed: "Sn
 export const dueFilters = { overdue: "Past due", today: "Due today", week: "Next seven days" };
 const sourceLabels: Record<string, string> = {
   invoice: "Invoices", risk: "Risk Intelligence", approval: "Approvals", legacy_reminder: "AI Collection",
-  bank: "Reconciliation", promise: "Payment promises", dispute: "Disputes", cash: "Cash planning",
-  follow_up: "AI Collection", failed_approval: "Approvals", delivery: "AI Collection",
+  bank: "Reconciliation", promise: "Payment promises", dispute: "Disputes", cash: "Cash planning", cash_flow: "Cash Flow",
+  follow_up: "AI Collection", failed_approval: "Approvals", delivery: "AI Collection", workflow: "Workflows",
 };
 export type Member = { id: string; name: string };
 export type Task = {
@@ -27,7 +28,7 @@ export type TaskDetail = Task & {
     note: string | null; version: number; episode: number; createdAt: string; assignee: string | null; assignedName: string | null }[];
   canManage: boolean; canOperate: boolean; members: Member[]; today: string; viewer: string;
 };
-export type CashPlan = { cashPaise: string; outflowsPaise: string; inflowPaise: string; netReceiptsPaise: string;
+export type CashPlan = { source: "cash_flow" } | { cashPaise: string; outflowsPaise: string; inflowPaise: string; netReceiptsPaise: string;
   projectedPaise: string; fresh: boolean; updatedAt: string };
 export type Notices = { unread: number; items: { id: string; taskId: string; kind: string; title: string; createdAt: string; readAt: string | null }[] };
 
@@ -42,9 +43,10 @@ export function sourceFor(task: Task) {
     invoice, risk: "/workspace/risk-intelligence/" + task.customerId, approval: "/workspace/approvals/" + task.resourceId,
     legacy_reminder: "/workspace/ai-collection?tab=drafts&draft=" + task.resourceId,
     bank: "/workspace/reconciliation?transaction=" + task.resourceId,
-    promise: customer + "?tab=payment-promises", dispute: invoice + "&dispute=" + task.resourceId + "#disputes",
-    cash: actionPath + "#cash-plan", follow_up: invoice + "#invoice-reminders",
+    promise: customer + "?tab=payment-promises", dispute: "/workspace/disputes/" + task.resourceId,
+    cash: actionPath + "#cash-plan", cash_flow: "/workspace/cash-flow?days=7", follow_up: invoice + "#invoice-reminders",
     failed_approval: "/workspace/approvals/" + task.resourceId, delivery: invoice + "#invoice-reminders",
+    workflow: "/workspace/workflows/" + task.resourceId + "?tab=history",
   } as Record<string, string>)[task.source];
   return { href, name: sourceLabels[task.source] ?? "Open record" };
 }

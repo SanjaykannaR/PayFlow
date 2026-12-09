@@ -1,5 +1,6 @@
-import { sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, sql } from "@payflow/db/queries";
 import { reminderInvalid } from "../approvals/approval-service.js";
+import { sevenDayCash } from "../cash-flow/cash-data.js";
 import { eligibleReminderDrafts } from "../collections/reminders.service.js";
 import type { Transaction } from "../identity/tenant-access.js";
 import { actionPriority, type Category } from "./action-policy.js";
@@ -17,12 +18,12 @@ function cashForecast(org: string, today: string) {
     (p.cash_paise + movements.net + f.inflow - p.outflows_paise)::text as "projectedPaise",
     f.inflow::text as "inflowPaise", movements.net::text as "netReceiptsPaise"
     from payflow.action_cash_plans p cross join lateral (
-      select coalesce(sum(i.balance_paise),0) as inflow from payflow.invoices i
+      select coalesce(sum(i.balance_paise-coalesce((select least(i.balance_paise,coalesce(d.amount_paise,i.balance_paise))
+        from payflow.disputes d where d.organization_id=i.organization_id and d.invoice_id=i.id
+          and d.status in (${activeDisputeStatusSql})),0)),0) as inflow from payflow.invoices i
       join payflow.customers c on c.organization_id=i.organization_id and c.id=i.customer_id
       where i.organization_id=p.organization_id and i.status='issued' and i.balance_paise>0
         and i.due_date<=${today}::date+7 and c.archived_at is null
-        and not exists(select 1 from payflow.disputes d where d.organization_id=i.organization_id and d.invoice_id=i.id
-          and d.status in ('open','in_review'))
     ) f cross join lateral (
       select coalesce(sum(case when b.created_at>p.updated_at and b.received_on>=(p.updated_at at time zone 'Asia/Kolkata')::date
         then b.amount_paise else 0 end),0)
@@ -44,6 +45,7 @@ export async function cashPosition(tx: Transaction, org: string, today: string) 
 
 export async function actionFacts(tx: Transaction, org: string, today: string) {
   const drafts = eligibleReminderDrafts(tx, org);
+  const projection = await sevenDayCash(tx, org, today);
   const { rows } = await tx.execute<Fact>(sql`
     with risk as (
       select s.customer_id,a.category,a.calculated_at
@@ -97,15 +99,15 @@ export async function actionFacts(tx: Transaction, org: string, today: string) {
       union all
       select 'unresolved_dispute','dispute',d.id,i.customer_id,i.id,'Review dispute on '||i.number,
         'An open dispute needs review before ordinary collection outreach.',(d.created_at at time zone 'Asia/Kolkata')::date+3,
-        i.balance_paise,r.category,false
+        least(i.balance_paise,coalesce(d.amount_paise,i.balance_paise)),r.category,d.priority in ('high','urgent')
       from payflow.disputes d join payflow.invoices i on i.organization_id=d.organization_id and i.id=d.invoice_id
       left join risk r on r.customer_id=i.customer_id
-      where d.organization_id=${org} and d.status in ('open','in_review')
+      where d.organization_id=${org} and d.status in (${activeDisputeStatusSql})
       union all
       select 'cash_shortage','cash',${org}::uuid,null,null,'Review a potential seven-day cash shortage',
         'Available cash and expected receipts may fall short of planned outflows.',
         ${today}::date+7,-"projectedPaise"::numeric,null,true
-      from cash where fresh and "projectedPaise"::numeric<0
+      from cash where ${!projection} and fresh and "projectedPaise"::numeric<0
       union all
       select 'failed_automation','follow_up',f.invoice_id,i.customer_id,i.id,'Review failed follow-up for '||i.number,
         'The scheduled collection follow-up requires operator review.',
@@ -135,6 +137,11 @@ export async function actionFacts(tx: Transaction, org: string, today: string) {
     from facts f left join payflow.approval_requests a on a.organization_id=${org} and a.id=f."resourceId"
       and f.source='approval' and a.type in ('reminder','formal_communication')
   `);
+  if (BigInt(projection?.shortagePaise ?? "0") > 0n && projection) {
+    rows.push({ category: "cash_shortage", source: "cash_flow", resourceId: org, customerId: null, invoiceId: null,
+      title: "Review a potential seven-day cash shortage", description: "The expected Cash Flow forecast falls below zero.",
+      dueDate: projection.shortageDates[0] ?? today, amountPaise: projection.shortagePaise, risk: null, urgent: true, conditionResource: org });
+  }
   return rows.map(({ risk, urgent, conditionResource, ...row }) => ({
     ...row, ...actionPriority(row.category, row.dueDate, today, row.amountPaise, risk, urgent),
     key: row.category + ":" + (row.category === "pending_approval" ? "review" : row.source) + ":" + conditionResource,

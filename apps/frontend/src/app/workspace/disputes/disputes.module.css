@@ -1,0 +1,29 @@
+.page, .stack, .form { display: grid; gap: 1rem; min-width: 0; }
+.header, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.header { justify-content: space-between; }
+.header > div { min-width: 0; }
+.card { padding: clamp(.85rem, 2vw, 1.3rem); min-width: 0; overflow-wrap: anywhere; }
+.card h2, .title { font-size: 1.15rem; font-weight: 650; }
+.card h3, .card summary { font-weight: 650; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.metrics dt, .details dt { color: var(--color-muted); }
+.metrics dd { font-size: 1.48rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.details, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; align-items: end; }
+.field { display: grid; gap: .3rem; min-width: 0; font-weight: 550; }
+.field input, .field select, .field textarea { width: 100%; min-width: 0; }
+.link { color: var(--color-brand); text-decoration: underline; text-underline-offset: .15em; }
+.notice { background: #f1ebff; color: #452875; padding: .7rem .85rem; border-radius: .65rem; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > li { border-bottom: 1px solid var(--color-line, #e9e3f0); padding-block: .75rem; }
+.rows > li:last-child { border-bottom: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: .75rem; align-items: start; }
+.row p { color: var(--color-muted); font-size: .86rem; }
+.timelineText { white-space: pre-wrap; }
+.badge { background: #eee8fd; color: #513493; padding: .2rem .55rem; font-size: .8rem; font-weight: 650; border-radius: 99px; display: inline-block; }
+.badge[data-priority="high"], .badge[data-priority="urgent"] { background: #fae1ea; color: #963454; }
+.checklist { display: grid; gap: .5rem; }
+.checklist label { display: flex; align-items: flex-start; gap: .55rem; }
+.skeleton { min-height: 6rem; background: #f0ebff; border-radius: .85rem; }
+@media (max-width: 850px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .row { grid-template-columns: minmax(0, 1fr); gap: .4rem; } }

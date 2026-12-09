@@ -4,7 +4,7 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status** Identity, Customer 360, enterprise invoicing, Payments, Bank Reconciliation, the receivables dashboard, Risk Intelligence, AI Collection, the Approval Center, and the Action Center are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
+**Project status** Identity, Customer 360, enterprise invoicing, Payments, Bank Reconciliation, the receivables dashboard, Cash Flow Intelligence, Risk Intelligence, Payment Dispute Management, AI Collection, Workflow Automation, the Approval Center, and the Action Center are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
 
 ## What PayFlow AI is designed to do
 
@@ -37,7 +37,7 @@ The first release focuses on INR invoices, manual payment recording, and email r
 | Frontend | Next.js, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, and Recharts for the workspace, forms, and analytics. |
 | API | NestJS modular monolith with Better Auth for sessions and organization-level role-based access control. The API owns business rules and exposes versioned, organization-scoped endpoints. |
 | Database | PostgreSQL and Drizzle ORM for memberships, customers, invoices, payment allocations, disputes, reminders, and audit events. |
-| Worker | Redis and BullMQ for asynchronous draft generation, approved delivery, and retries. PostgreSQL stores durable workflow state. |
+| Worker | PostgreSQL persists workflow executions and scheduled drafts. Redis and BullMQ coordinate approved email delivery and its retries. |
 | AI service | Python, FastAPI, CrewAI, MCP, and the OpenAI API. The service accesses narrowly scoped read tools and returns drafts to the backend. |
 | Infrastructure and tests | Docker for local services, GitHub Actions for CI, and Jest, Vitest, Python tests, and Playwright for verification. |
 
@@ -84,6 +84,12 @@ See the [AI Collection workspace contract](docs/architecture/collection-workspac
 See the [Approval Center contract](docs/architecture/approval-center.md) for reviewer permissions, action versions, execution and delivery states, and supported actions. Apply migration `0018_approval_center.sql` before starting the updated API.
 
 See the [Action Center contract](docs/architecture/action-center.md) for task signals, priority rules, assignment permissions, notifications, and seven-day cash planning. Apply migrations through `0019_action_center.sql` to enable task projection.
+
+Workflow Automation is available to organization owners and admins under **Workflows**. Apply `0020_workflows.sql` with `pnpm db:migrate`, then start the backend. Pick a template or build a rule, run a synthetic preview, save it, and activate it. Delivery uses the existing Approval Center and reminder queue. The workflow scheduler is enabled by default. See the [workflow contract](docs/architecture/workflows.md) for trigger timing, cancellation, and the API.
+
+Cash Flow Intelligence is available under **Financial Intelligence → Cash Flow** after applying migration `0021_cash_flow.sql` with `pnpm db:migrate`. Confirm available cash, record planned expenses and other income, and compare the 7-, 30-, 60-, and 90-day scenarios. The simulator keeps changes separate from the live plan. AI explanations use the existing `OVERVIEW_INSIGHTS_SECRET` and configured AI service. [Cash Flow contract](docs/architecture/cash-flow.md)
+
+Payment Dispute Management is available under **Financial Intelligence → Disputes** after applying migration `0022_dispute_management.sql`. Open a full or partial dispute, assign an analyst, upload case evidence, and record authorized resolutions. The case workspace includes an approval flow for manual correspondence and links to official MSME eligibility and escalation guidance. [Dispute contract](docs/architecture/disputes.md)
 
 ## Roadmap
 

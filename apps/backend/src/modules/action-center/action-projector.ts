@@ -2,6 +2,7 @@ import { Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common"
 import { and, drizzle, eq, sql } from "@payflow/db/queries";
 import { actionRefreshes } from "@payflow/db/schema";
 import type { Identity, Transaction } from "../identity/tenant-access.js";
+import { pollScheduledJobs } from "../receivables/scheduler.js";
 import { actionFacts } from "./action-facts.js";
 import { dateInIndia } from "./action-policy.js";
 
@@ -52,7 +53,7 @@ export async function refreshActions(tx: Transaction, org: string, today = dateI
     with closed as (
       update payflow.action_tasks set condition_active=false,version=version+1,updated_at=clock_timestamp(),
         status=case when status in ('open','in_progress','snoozed') then 'resolved' else status end,snoozed_until=null
-      where organization_id=${org} and condition_active and not (${keys}::jsonb ? condition_key)
+      where organization_id=${org} and category<>'workflow_task' and condition_active and not (${keys}::jsonb ? condition_key)
       returning id,version,episode,assignee,status
     ), history as (
       insert into payflow.action_history(organization_id,task_id,version,episode,assignee,action)
@@ -80,26 +81,17 @@ export async function refreshActions(tx: Transaction, org: string, today = dateI
 export class ActionProjector implements OnModuleInit, OnModuleDestroy {
   private readonly db: ReturnType<typeof drizzle>;
   private readonly logger = new Logger(ActionProjector.name);
-  private running?: Promise<void>;
-  private timer?: NodeJS.Timeout;
+  private stop?: () => Promise<void>;
 
   constructor(identity: Identity) { this.db = drizzle(identity.pool); }
 
   onModuleInit() {
     if (process.env.PAYFLOW_ACTION_WORKER === "0") return;
-    const tick = () => {
-      if (this.running) return;
-      this.running = this.runDue().catch(() => this.logger.warn("Action Center refresh will retry"))
-        .finally(() => { this.running = undefined; });
-    };
-    this.timer = setInterval(tick, 5000);
-    this.timer.unref();
-    tick();
+    this.stop = pollScheduledJobs(5000, () => this.runDue(), () => this.logger.warn("Action Center refresh will retry"));
   }
 
   async onModuleDestroy() {
-    clearInterval(this.timer);
-    await this.running;
+    await this.stop?.();
   }
 
   async runDue(today = dateInIndia()) {

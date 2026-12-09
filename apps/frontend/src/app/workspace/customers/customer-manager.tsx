@@ -59,7 +59,7 @@ function CustomerEditor({ organization, customer, onClose }: { organization: str
     try { if (credit) creditLimitPaise = parseRupees(credit); }
     catch (error) { state.setError((error as Error).message); return; }
     const input = Object.fromEntries(["name", "companyName", "contactPerson", "email", "phone", "gstin", "billingAddress",
-      "collectionPreference"].map((key) => [key, String(form.get(key) ?? "").trim() || null]));
+      "collectionPreference", "category"].map((key) => [key, String(form.get(key) ?? "").trim() || null]));
     const days = form.get("paymentTermsDays");
     const result = await state.submit(`/api/v1/orgs/${organization}/customers${customer ? `/${customer.id}` : ""}`,
       customer ? "PATCH" : "POST", { ...input, paymentTermsDays: days === "" ? null : Number(days), creditLimitPaise },
@@ -85,6 +85,9 @@ function CustomerEditor({ organization, customer, onClose }: { organization: str
       <label>Credit limit (₹)<input name="creditLimit" inputMode="decimal" defaultValue={rupeeInput(customer?.creditLimitPaise ?? undefined)} /></label>
       <label>Collection preference<select name="collectionPreference" defaultValue={customer?.collectionPreference ?? "email"}>
         <option value="email">Email reminders eligible</option><option value="paused">Pause reminders</option>
+      </select></label>
+      <label>Customer category<select name="category" defaultValue={customer?.category ?? "standard"}>
+        <option value="standard">Standard</option><option value="priority">Priority</option><option value="strategic">Strategic</option>
       </select></label>
       <label className={styles.wide}>Billing address<textarea name="billingAddress" rows={2} maxLength={650}
         defaultValue={customer?.billingAddress ?? ""} /></label>

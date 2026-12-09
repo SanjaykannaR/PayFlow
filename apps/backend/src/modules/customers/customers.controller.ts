@@ -22,6 +22,7 @@ const fields = {
   paymentTermsDays: { type: "integer", minimum: 0, maximum: 365, nullable: true },
   creditLimitPaise: { type: "string", pattern: "^[1-9][0-9]{0,14}$", nullable: true },
   collectionPreference: { type: "string", enum: ["email", "paused"] },
+  category: { type: "string", enum: ["standard", "priority", "strategic"] },
 };
 const customer = {
   type: "object",

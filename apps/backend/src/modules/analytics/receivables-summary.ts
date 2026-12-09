@@ -5,6 +5,7 @@ export type OpenInvoice = {
   dueDate: string;
   balancePaise: bigint;
   disputed: boolean;
+  disputedPaise?: bigint | null;
 };
 
 const agingLabels = ["Current", "1–30 days", "31–60 days", "61–90 days", "91+ days"] as const;
@@ -35,6 +36,11 @@ export function expectedReceiptIn(dueIn: number) {
   return dueIn < 0 ? 7 : dueIn;
 }
 
+export function disputeBalance(invoice: Pick<OpenInvoice, "balancePaise" | "disputed" | "disputedPaise">) {
+  if (!invoice.disputed) return 0n;
+  return invoice.disputedPaise == null || invoice.disputedPaise > invoice.balancePaise ? invoice.balancePaise : invoice.disputedPaise;
+}
+
 export function summarizeReceivables(invoices: OpenInvoice[], asOf: string, windows: readonly number[] = horizons) {
   const dueBuckets = agingLabels.map((label) => ({ label, balance: 0n, count: 0 }));
   const forecast = windows.map((days) => ({ days, inflow: 0n }));
@@ -63,14 +69,14 @@ export function summarizeReceivables(invoices: OpenInvoice[], asOf: string, wind
       dueSoon += balancePaise;
       dueSoonCount++;
     }
+    const contested = disputeBalance(invoice);
     if (invoice.disputed) {
-      disputed += balancePaise;
+      disputed += contested;
       disputedCount++;
-    } else {
-      const expectedIn = expectedReceiptIn(dueIn);
-      for (const window of forecast) {
-        if (expectedIn <= window.days) window.inflow += balancePaise;
-      }
+    }
+    const expectedIn = expectedReceiptIn(dueIn);
+    for (const window of forecast) {
+      if (expectedIn <= window.days) window.inflow += balancePaise - contested;
     }
 
     if (daysOverdue || invoice.disputed) {
@@ -97,6 +103,7 @@ export function summarizeReceivables(invoices: OpenInvoice[], asOf: string, wind
       disputedPaise: String(disputed),
       windows: forecast.map(({ days, inflow }) => ({ days, amountPaise: String(inflow) })),
     },
-    attention: attention.slice(0, 5).map((invoice) => ({ ...invoice, balancePaise: String(invoice.balancePaise) })),
+    attention: attention.slice(0, 5).map(({ disputedPaise: _claim, ...invoice }) =>
+      ({ ...invoice, balancePaise: String(invoice.balancePaise), disputedPaise: String(disputeBalance({ ...invoice, disputedPaise: _claim })) })),
   };
 }

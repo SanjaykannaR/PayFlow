@@ -7,7 +7,7 @@ Both endpoints use a Better Auth session cookie and an organization UUID. Invali
 | Endpoint | Access | Response |
 | --- | --- | --- |
 | `GET /api/v1/orgs/{orgId}/analytics/overdue-count` | Organization member | `{ "count": 0 }`. Counts issued invoices with a positive balance and a due date before the current UTC date, including disputed invoices. |
-| `GET /api/v1/orgs/{orgId}/reminder-drafts/pending-count` | Organization owner or admin | `{ "count": 0 }`. Counts draft revisions that can be approved. The recipient must still match the billing email, the current revision must have no approval record, and the issued invoice must have a positive balance with no open or in-review dispute. |
+| `GET /api/v1/orgs/{orgId}/reminder-drafts/pending-count` | Organization owner or admin | `{ "count": 0 }`. Counts draft revisions that can be approved. The recipient must still match the billing email, the current revision must have no approval record, and the issued invoice must have a positive balance with no active dispute. |
 | `GET /api/v1/orgs/{orgId}/approval-requests/pending-count` | Organization owner or admin | `{ "count": 0 }`. Counts pending Approval Center requests and eligible existing reminder drafts. |
 | `GET /api/v1/orgs/{orgId}/action-center/open-count` | Organization member | `{ "count": 0 }`. Counts visible open and in-progress tasks. |
 
@@ -21,8 +21,8 @@ The new routes require an authenticated user with a selected organization member
 | --- | --- | --- |
 | 1. Navigation foundation | Implemented | Grouped navigation, protected module routes, responsive drawer, compact controls, and live counters. Dedicated pages indicate where features are still under development. |
 | 2. Receivables expansion | Implemented | Customer 360, enterprise Invoices, Payments, and Bank Reconciliation are available. |
-| 3. AI and automation | Partially implemented | Risk Intelligence, AI Collection, the Approval Center, and the Action Center are available. Configurable Workflows remains open. |
-| 4. Financial intelligence | Pending | Build dedicated Cash Flow, Disputes, and Reports workspaces. |
+| 3. AI and automation | Implemented | Risk Intelligence, AI Collection, Workflow Automation, the Approval Center, and the Action Center are available. |
+| 4. Financial intelligence | Partially implemented | Cash Flow Intelligence and Disputes are available. A dedicated Reports workspace remains open. |
 | 5. Administration | Pending | Build Team Management, Audit Logs, and organization Settings. |
 | 6. Quality assurance | Pending | Extend integration, tenant isolation, responsive, and performance coverage as each module ships. |
 
@@ -32,7 +32,7 @@ Completed covers the current scope. Partially implemented means some requested f
 
 | Module | Status | Available now | Remaining work |
 | --- | --- | --- | --- |
-| Overview | Completed | Date-filtered KPI comparisons, aging and inflow forecasts, trends, customer risk, priority queues, collection activity, transaction history, drill-downs, CSV export, and optional audited AI insights. | Net cash projection depends on balances and expenses from Cash Flow. |
+| Overview | Completed | Date-filtered KPI comparisons, aging and inflow forecasts, trends, customer risk, priority queues, collection activity, transaction history, drill-downs, CSV export, and optional audited AI insights. | Net cash projections are available in the dedicated Cash Flow workspace. |
 | Action Center | Completed | Nine task conditions, list and Kanban views, deterministic priorities, scoped assignments, status actions, notifications, audit history, read-only AI recommendations, and seven-day shortage alerts. | Verify live AI recommendations in the release environment. |
 | Customers | Completed | Customer 360 profiles, searchable and sortable directory, CSV import/export, contacts, internal notes, promises, archival, and integrated receivables and collection history. | Documents requires tenant-scoped file storage and authorization. |
 | Invoices | Completed | Searchable invoice directory, independent statuses, exact GST and discounts, numbered drafts, PDF and source attachments, CSV import, reviewed AI extraction, recurring drafts, credit notes, write-offs, and invoice-linked payment and communication history. | Verify extraction against a configured provider in the deployment environment. |
@@ -40,10 +40,10 @@ Completed covers the current scope. Partially implemented means some requested f
 | Reconciliation | Completed | Mapped CSV import and preview, duplicate tracking, explainable suggestions, manual and split matches, existing-payment links, exclusions, notes, and audited unmatching. | Live bank feeds are outside the CSV workflow. |
 | AI Collection | Completed | Collection priority queue, English and Tamil drafts, approval requests, scheduled follow-ups, communications, payment promises, delivery metrics, and agent activity with token usage. | Confirm live provider and mail delivery in the deployment environment. |
 | Risk Intelligence | Completed | Versioned customer and invoice assessments, explicit missing history, distribution and trend charts, saved factor breakdowns, configurable thresholds, scheduled recalculation, and a read-only explanation agent. | Numeric scores use heuristic collection-priority rules. |
-| Workflows | Pending | Navigation route. | Configurable triggers, conditions and actions, schedules, activation controls, execution history, and retry handling. |
+| Workflows | Completed | Tenant-scoped dashboard, ordered rule builder, reusable templates, immutable versions, synthetic dry runs, scheduled and event-driven triggers, cancellation, execution history, and human-approved reminder delivery. | Verify the configured AI provider and Redis-backed email delivery in the release environment. |
 | Approvals | Completed | Central dashboard and sidebar count, versioned review, six action types, assignments, expiry, approval history, idempotent execution, and two-person approval for sensitive actions. | Add new action types as Workflows and Disputes expand. |
-| Cash Flow | Partially implemented | Deterministic 7-, 30-, and 60-day receivables inflow forecasts and seven-day shortage monitoring from manually confirmed cash and planned outflows. | Cash and expense ledgers, longer net forecasts, and what-if scenarios. |
-| Disputes | Partially implemented | Invoice-linked cases, state transitions, and status history. | Organization-wide case register, evidence uploads, communication history, and AI summaries. |
+| Cash Flow | Completed | Confirmed cash with posted adjustments, planned income and recurring expenses, 7/30/60/90-day three-scenario forecasts, shortage alerts, what-if simulation, snapshots, and advisory AI explanations. | Verify explanations against the deployment AI provider. |
+| Disputes | Completed | Case register, partial disputes, assignments, evidence attachments, notes, communications, approved manual drafts, settlement records, AI briefs, and official MSME escalation links. | Verify the dispute assistant with the deployment AI provider. |
 | Reports | Partially implemented | Aging and receivables analytics on the overview. | Dedicated reports, date and customer filters, collection performance, payment behavior, and CSV/PDF exports. |
 | Team Management | Partially implemented | Better Auth memberships, roles, and invitations from the workspace profile menu. | Dedicated member list, role assignment, and member status controls. |
 | Audit Logs | Partially implemented | Persisted financial and AI audit events and invoice-level collection execution history. | Organization-wide audit search, filters, and views for approvals and workflow activity. |
@@ -60,5 +60,21 @@ The production build, database migration and replay, and 39 Node tests passed. C
 ### Action Center verification
 
 The production build, migration and replay, 43 Node tests, and both Action Center Python tests passed. Chromium verified filtering, Kanban navigation, assignment, notifications, task completion, and shortage monitoring at mobile and desktop widths. The enabled refresh worker generated and resolved a synthetic overdue task without an Action Center API read. The release checklist records live-provider verification and the Python environment limitation.
+
+### Workflow Automation verification
+
+PostgreSQL applied and replayed migration `0020_workflows.sql`. Drizzle found no schema drift. TypeScript checks, the Webpack production build, the workflow OpenAPI routes, and 48 Node tests passed. Chromium verified template preview, activation, history, and versions at mobile and desktop widths. The enabled worker completed an invoice-triggered run and a daily run without API polling. An integration test exercised the scoped MCP tools and verified one sandbox delivery after the selected finance manager approved the exact reminder.
+
+Live model generation and Redis-backed delivery remain release checks. The local run excluded the Mailpit invitation test and skipped the opt-in live Groq demo. Windows Application Control blocked the Python test imports. Python syntax checks passed, and the new Python test is part of the CI suite. The repository has no configured lint command.
+
+### Cash Flow Intelligence verification
+
+PostgreSQL applied and replayed migration `0021_cash_flow.sql` and upgraded an existing database at `0020_workflows.sql`. Drizzle found no schema drift. TypeScript checks, the Webpack production build, and all 11 Cash Flow OpenAPI paths passed. Fifty-four Node tests passed, including Chromium's mobile and desktop expense, payment status, simulator, and snapshot workflow. The integration tests verified paise arithmetic, receipt and reversal reconciliation, dispute exclusions, promise allocation, tenant access, and snapshot replay.
+
+Both Cash Flow Python tests passed, including the authenticated AI endpoint with a mocked model response. The broader local Python suite could not import existing MCP-dependent tests in the Windows environment. Live model generation and the Mailpit invitation test remain unverified in this run.
+
+### Payment Dispute Management verification
+
+On 9 December 2026, a fresh PostgreSQL instance applied migrations through `0022_dispute_management.sql`. All six Disputes tests passed, including Chromium at 390 and 1440 pixels. Integration tests covered protected uploads, assignment and tenant permissions, reminder holds, partial exposure in forecasts and risk, negotiated settlements, and a concurrent evidence upload during AI generation. All three TypeScript packages passed type checking and builds, and all 14 Python tests passed. Live dispute model verification remains open.
 
 This checklist covers the workspace expansion. The original release checklist is in [Implementation checklist](../todos.md).

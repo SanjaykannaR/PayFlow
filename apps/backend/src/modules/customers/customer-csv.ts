@@ -60,6 +60,7 @@ export function parseCustomerCsv(value: unknown) {
         return [[field, field === "paymentTermsDays" && text ? Number(text) : text || null]];
       }));
       if (!fields.collectionPreference) delete fields.collectionPreference;
+      if (!fields.category) delete fields.category;
       return { rowNumber, data: parseCustomerInput(fields, "create") };
     } catch (error) {
       if (error instanceof BadRequestException) throw new BadRequestException(`CSV record ${rowNumber}: ${error.message}`);

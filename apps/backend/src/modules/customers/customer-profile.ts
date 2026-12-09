@@ -1,4 +1,4 @@
-import { sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, sql } from "@payflow/db/queries";
 import type { Transaction } from "../identity/tenant-access.js";
 import { assessInvoiceRisk, daysBetween } from "../analytics/receivables-summary.js";
 import type { profileInput } from "./customer-input.js";
@@ -18,7 +18,7 @@ function invoiceRows() {
     (i.issued_at at time zone 'UTC')::date::text as "issuedOn", i.total_paise::text as "totalPaise",
     i.balance_paise::text as "balancePaise",
     exists(select 1 from payflow.disputes d where d.organization_id=i.organization_id
-      and d.invoice_id=i.id and d.status in ('open','in_review')) as disputed
+      and d.invoice_id=i.id and d.status in (${activeDisputeStatusSql})) as disputed
     from own_invoices i`;
 }
 

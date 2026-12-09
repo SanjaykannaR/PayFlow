@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
-import { and, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { disputes, invoiceCredits, invoiceDocuments, invoices, member } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
@@ -43,7 +43,7 @@ export async function attachInvoiceFile(tx: Transaction, org: string, invoice: s
 
 async function requireNoActiveDispute(tx: Transaction, org: string, invoice: string) {
   const [active] = await tx.select({ id: disputes.id }).from(disputes).where(and(eq(disputes.organizationId, org),
-    eq(disputes.invoiceId, invoice), sql`${disputes.status} in ('open','in_review')`)).limit(1);
+    eq(disputes.invoiceId, invoice), sql`${disputes.status} in (${activeDisputeStatusSql})`)).limit(1);
   if (active) throw new ConflictException("Resolve the active dispute before adjusting this invoice");
 }
 

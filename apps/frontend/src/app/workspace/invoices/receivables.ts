@@ -10,12 +10,12 @@ export type Invoice = { id: string; customerId: string; number: string; status: 
   balancePaise: string; taxPaise: string; discountPaise: string; gstMode: "none" | "intra" | "union" | "inter";
   taxComponents: { cgst: string; local: string; igst: string }; paidPaise: string; creditPaise: string; writeOffPaise: string;
   paymentStatus: "not_applicable" | "unpaid" | "partially_paid" | "paid"; overdue: boolean; daysOverdue: number;
-  disputeStatus: "open" | "in_review" | null; hasActiveDispute: boolean; risk: { score: number; level: string; reasons: string[] } | null;
+  disputeStatus: Exclude<DisputeStatus, "resolved" | "closed" | "rejected"> | null; hasActiveDispute: boolean; risk: { score: number; level: string; reasons: string[] } | null;
   notes: string | null; paymentTermsDays: number | null; sellerAddress: string | null; sellerGstin: string | null;
   placeOfSupply: string | null; items: InvoiceLine[]; documents: InvoiceDocument[]; credits: InvoiceCredit[] };
 export type InvoiceSummary = Omit<Invoice, "items" | "documents" | "credits"> & { customerName: string };
 export type Payment = { id: string; receivedOn: string; amountPaise: string; allocatedPaise?: string; status?: string };
-export type DisputeStatus = "open" | "in_review" | "resolved" | "rejected";
+export type DisputeStatus = "open" | "in_review" | "awaiting_customer" | "negotiation" | "escalated" | "resolved" | "closed" | "rejected";
 export type Dispute = { id: string; reason: string; status: DisputeStatus; history: {
   sequence: number; toStatus: DisputeStatus; createdAt: string; note: string | null;
 }[] };
@@ -41,7 +41,8 @@ export function rupeeInput(paise?: string) {
   return rupees(paise).slice(1).replaceAll(",", "");
 }
 
-export const statusLabel = { open: "Open", in_review: "In review", resolved: "Resolved", rejected: "Rejected" };
+export const statusLabel = { open: "Open", in_review: "Under Review", awaiting_customer: "Awaiting Customer", negotiation: "Negotiation",
+  escalated: "Escalated", resolved: "Resolved", closed: "Closed", rejected: "Rejected" };
 
 const dateLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 

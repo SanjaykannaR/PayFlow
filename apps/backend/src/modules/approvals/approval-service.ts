@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, NotFoundException,
   type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { and, drizzle, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, drizzle, eq, sql } from "@payflow/db/queries";
 import { approvalEvents, approvalRequests, approvalVersions, reminderDeliveries, reminderDrafts } from "@payflow/db/schema";
 import { reminderContent } from "../collections/reminder-input.js";
 import { TenantAccess, requireMembership, type Identity, type Transaction } from "../identity/tenant-access.js";
@@ -19,9 +19,10 @@ export const reminderInvalid = sql`(a.type in ('reminder','formal_communication'
   join payflow.collection_runs r on r.organization_id=d.organization_id and r.id=d.run_id and r.invoice_id=i.id
   where i.organization_id=a.organization_id and i.id=a.invoice_id and i.status='issued' and i.balance_paise>0
     and i.balance_paise::text=a.amount_paise and (i.payment_settled_at is null or i.payment_settled_at<r.created_at)
+    and not exists(select 1 from payflow.disputes h where h.organization_id=i.organization_id and h.invoice_id=i.id and h.created_at>=r.created_at)
     and c.archived_at is null and c.collection_preference='email' and c.email=d.recipient
     and not exists(select 1 from payflow.disputes x where x.organization_id=i.organization_id and x.invoice_id=i.id
-      and x.status in ('open','in_review'))
+      and x.status in (${activeDisputeStatusSql}))
 ))`;
 const effectiveStatus = sql`case when a.status in ('pending','changes_requested','approved') and a.expires_at<=statement_timestamp()
   then 'expired' when a.status in ('pending','changes_requested') and ${reminderInvalid} then 'cancelled' else a.status end`;
@@ -61,12 +62,13 @@ async function legacyDrafts(tx: Transaction, org: string) {
     from payflow.reminder_drafts d join payflow.collection_runs r on r.organization_id=d.organization_id and r.id=d.run_id
     join payflow.invoices i on i.organization_id=r.organization_id and i.id=r.invoice_id
     join payflow.customers c on c.organization_id=i.organization_id and c.id=i.customer_id
-    where d.organization_id=${org} and (d.balance_at_draft is null or d.balance_at_draft=i.balance_paise)
+    where d.organization_id=${org} and r.workflow_tone is null and (d.balance_at_draft is null or d.balance_at_draft=i.balance_paise)
       and i.status='issued' and i.balance_paise>0
       and (i.payment_settled_at is null or i.payment_settled_at<r.created_at)
+      and not exists(select 1 from payflow.disputes h where h.organization_id=i.organization_id and h.invoice_id=i.id and h.created_at>=r.created_at)
       and c.archived_at is null and c.collection_preference='email' and c.email=d.recipient
       and not exists(select 1 from payflow.disputes x where x.organization_id=i.organization_id and x.invoice_id=i.id
-        and x.status in ('open','in_review'))
+        and x.status in (${activeDisputeStatusSql}))
       and not exists(select 1 from payflow.reminder_approvals p where p.organization_id=d.organization_id and p.draft_id=d.id and p.revision=d.revision)
       and not exists(select 1 from payflow.approval_requests a where a.organization_id=d.organization_id and a.resource_id=d.id
         and a.type in ('reminder','formal_communication'))

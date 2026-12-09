@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
-import { and, asc, desc, eq, gt, sql } from "@payflow/db/queries";
-import { customers, disputes, invoiceCredits, invoiceDocuments, invoiceItems, invoiceNumberSequences, invoices,
+import { activeDisputeStatusSql, and, asc, desc, eq, gt, sql } from "@payflow/db/queries";
+import { customers, disputes, invoiceCredits, invoiceDocuments, invoiceItems, invoiceNumberSequences, invoices, type activeDisputeStatuses,
   organizations } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
@@ -11,6 +11,7 @@ import { assessInvoiceRisk, daysBetween } from "../analytics/receivables-summary
 
 type Headers = IncomingMessage["headers"];
 type Invoice = typeof invoices.$inferSelect;
+type ActiveDispute = typeof activeDisputeStatuses[number];
 export type Draft = ReturnType<typeof invoiceInput>;
 
 export function invoiceScope(organizationId: string, id: string) {
@@ -39,12 +40,12 @@ const related = {
     where p.organization_id=invoices.organization_id and p.invoice_id=invoices.id and p.reversed_on is null),0)::text`,
   creditPaise: sql<string>`coalesce((select sum(c.amount_paise) from ${invoiceCredits} c
     where c.organization_id=invoices.organization_id and c.invoice_id=invoices.id),0)::text`,
-  disputeStatus: sql<"open" | "in_review" | null>`(select d.status from ${disputes} d
+  disputeStatus: sql<ActiveDispute | null>`(select d.status from ${disputes} d
     where d.organization_id=invoices.organization_id and d.invoice_id=invoices.id
-      and d.status in ('open','in_review') limit 1)`,
+      and d.status in (${activeDisputeStatusSql}) limit 1)`,
 };
 
-function position(invoice: Invoice, totals: { paidPaise: string; creditPaise: string; disputeStatus: "open" | "in_review" | null }) {
+function position(invoice: Invoice, totals: { paidPaise: string; creditPaise: string; disputeStatus: ActiveDispute | null }) {
   const hasActiveDispute = totals.disputeStatus !== null;
   const open = invoice.status === "issued" && invoice.balancePaise > 0n;
   const daysOverdue = open ? Math.max(0, daysBetween(invoice.dueDate, new Date().toISOString().slice(0, 10))) : 0;

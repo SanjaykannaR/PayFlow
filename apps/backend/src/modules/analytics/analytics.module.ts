@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { Controller, Get, Inject, Module, Param, Req, type DynamicModule } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { and, eq, exists, gt, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, exists, gt, sql } from "@payflow/db/queries";
 import { customers, disputes, invoices } from "@payflow/db/schema";
 import { TenantAccess, type Identity } from "../identity/tenant-access.js";
 import { uuidPipe } from "../receivables/input.js";
@@ -9,6 +9,7 @@ import { ApiTenantAccess, recordSchema } from "../receivables/openapi.js";
 import { summarizeReceivables } from "./receivables-summary.js";
 import { OverviewController } from "./overview.controller.js";
 import { OverviewInsightService } from "./overview-insights.js";
+import { ReportsController } from "../reports/reports.controller.js";
 
 function outstandingInvoices(orgId: string) {
   return and(eq(invoices.organizationId, orgId), eq(invoices.status, "issued"), gt(invoices.balancePaise, 0n));
@@ -39,20 +40,22 @@ class AnalyticsController {
     return this.access.within(request.headers, orgId, "read", async (tx) => {
       const activeDisputes = tx.select({ id: disputes.id }).from(disputes)
         .where(and(eq(disputes.organizationId, orgId), eq(disputes.invoiceId, invoices.id),
-          sql`${disputes.status} in ('open', 'in_review')`));
+          sql`${disputes.status} in (${activeDisputeStatusSql})`));
       const rows = await tx.select({
         id: invoices.id, number: invoices.number, customer: customers.name,
         dueDate: invoices.dueDate, balancePaise: invoices.balancePaise,
         disputed: exists(activeDisputes).mapWith(Boolean),
+        disputedPaise: sql<string | null>`(select d.amount_paise::text from payflow.disputes d
+          where d.organization_id=${orgId} and d.invoice_id=${invoices.id} and d.status in (${activeDisputeStatusSql}))`,
       }).from(invoices)
         .innerJoin(customers, and(eq(customers.organizationId, orgId), eq(customers.id, invoices.customerId)))
         .where(outstandingInvoices(orgId));
-      return summarizeReceivables(rows, asOf);
+      return summarizeReceivables(rows.map((row) => ({ ...row, disputedPaise: row.disputedPaise === null ? null : BigInt(row.disputedPaise) })), asOf);
     });
   }
 }
 
-@Module({ controllers: [AnalyticsController, OverviewController] })
+@Module({ controllers: [AnalyticsController, OverviewController, ReportsController] })
 export class AnalyticsModule {
   static register(identity: Identity): DynamicModule {
     return { module: AnalyticsModule, providers: [

@@ -109,9 +109,12 @@ async def draft_reminder(session: ClientSession) -> DraftResult:
     plan, usage = await generate_plan(context, signals)
     saved = DraftResult.model_validate(await tool(session, "create_reminder_draft", plan.model_dump()))
     requested = await tool(session, "create_approval_request")
-    if saved.draftId is None or saved.revision is None or requested.get("draftId") != str(saved.draftId) or requested.get("state") != "pending":
+    if saved.draftId is None or saved.revision is None or requested.get("draftId") != str(saved.draftId):
         raise DraftingUnavailable
-    return saved.model_copy(update={"usage": usage, "reviewRequested": True})
+    state = requested.get("state")
+    if state not in ("pending", "workflow_managed"):
+        raise DraftingUnavailable
+    return saved.model_copy(update={"usage": usage, "reviewRequested": state == "pending"})
 
 
 async def run_drafting(capability: str) -> DraftResult:

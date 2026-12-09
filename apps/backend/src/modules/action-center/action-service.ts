@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { and, eq, sql } from "@payflow/db/queries";
 import { actionCashPlans, actionHistory, actionNotifications, actionTasks } from "@payflow/db/schema";
 import { daysBetween } from "../analytics/receivables-summary.js";
+import { hasConfirmedCash } from "../cash-flow/cash-data.js";
 import { TenantAccess, requireMembership, type Identity } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
 import { cashPosition } from "./action-facts.js";
@@ -139,11 +140,13 @@ export class ActionService {
   }
 
   cash(headers: Headers, org: string) {
-    return this.access.within(headers, org, "owner_read", (tx) => cashPosition(tx, org, dateInIndia()));
+    return this.access.within(headers, org, "owner_read", async (tx) =>
+      await hasConfirmedCash(tx, org) ? { source: "cash_flow" } : cashPosition(tx, org, dateInIndia()));
   }
 
   saveCash(headers: Headers, org: string, plan: ReturnType<typeof cashPlanInput>) {
     return this.access.within(headers, org, "write", async (tx, actor) => {
+      if (await hasConfirmedCash(tx, org)) throw new ConflictException("Manage the active cash plan in Cash Flow");
       const values = { actorId: actor, cashPaise: BigInt(plan.cashPaise), outflowsPaise: BigInt(plan.outflowsPaise),
         updatedAt: sql`clock_timestamp()` };
       await tx.insert(actionCashPlans).values({ organizationId: org, ...values })

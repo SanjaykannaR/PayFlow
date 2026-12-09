@@ -11,7 +11,7 @@ The Action Center turns live finance conditions into tenant-scoped tasks. Each t
 | Unmatched bank transaction | Canonical credit awaiting reconciliation or a debit awaiting classification. |
 | Broken promise | OPEN payment promise with a past due date. |
 | Unresolved dispute | Open or in-review dispute. An invoice payment leaves the case open for its owner to resolve. |
-| Potential cash shortage | Seven-day period-end estimate from available cash, net receipts recorded since the snapshot, expected receipts, and planned outflows. Inputs expire after 24 hours. The estimate includes relevant reversals, excludes older backfilled receipts, and uses integer INR paise. |
+| Potential cash shortage | First negative balance in the seven-day expected Cash Flow scenario. Organizations awaiting a Cash Flow confirmation use the legacy period-end estimate from a quick plan that expires after 24 hours. |
 | Failed automation | Scheduled collection failure, failed approval execution, or a failed, blocked, or uncertain reminder delivery. |
 
 Priority version **action-priority-v1** combines condition severity, overdue duration, amount, current risk and urgency. The lowest two bands are routine and medium. The upper bands are high and critical. The UI shows the policy version and priority reasons. Task urgency and deadlines use Asia/Kolkata.
@@ -33,7 +33,7 @@ All routes use `/api/v1/orgs/{orgId}/action-center` and a Better Auth session. O
 | POST /tasks/{taskId}/recommendation | Request a read-only recommendation for an active task. The existing AI service selects from approved advice options. The API validates and saves the result against the same action version. |
 | GET /notifications | Recent notifications for the current member and an unread count. |
 | POST /notifications/read | Mark the specified notification read for the current member. |
-| GET /cash-plan | Current planning inputs, forecast and estimated shortfall. Managers only. |
-| POST /cash-plan | Set `cashPaise` and `outflowsPaise` from a current cash snapshot. Managers only. |
+| GET /cash-plan | Returns the quick plan or `{ "source": "cash_flow" }` when the Cash Flow module owns the plan. Managers only. |
+| POST /cash-plan | Set `cashPaise` and `outflowsPaise` on the quick plan. Managers only. Returns 409 once Cash Flow owns the plan. |
 
 Mutations require a trusted origin. Invalid input returns 400. Anonymous and unauthorized requests return 401 or 403. A missing or inaccessible task returns 404. A stale version, nonactionable task or conflicting idempotent retry returns 409. AI recommendations use categorical facts and an allowlist of internal actions. They cannot update a financial record, send a communication, or alter deterministic priority.

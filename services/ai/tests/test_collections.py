@@ -46,6 +46,25 @@ class DraftingTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("SECRET", str(signals))
 
     @patch("payflow_ai.collections.generate_plan")
+    async def test_workflow_defers_review_until_its_approval_step(self, generate):
+        draft_id = uuid4()
+        session = AsyncMock()
+        session.call_tool.side_effect = [
+            tool_result(invoiceNumber="WF-1", customerName="Synthetic Customer", dueDate="2026-12-20",
+                        balancePaise="2500001", eligibility="eligible", language="en", tone="formal", duplicate=False),
+            tool_result(items=[]), tool_result(late=0, settled=0), tool_result(category="insufficient"),
+            tool_result(items=[]), tool_result(open=0, missed=0),
+            tool_result(draftId=str(draft_id), revision=1, recommendedOn="2026-12-28"),
+            tool_result(draftId=str(draft_id), revision=1, state="workflow_managed"),
+        ]
+        generate.return_value = (ReminderPlan(tone="formal", variant="standard", followUpDays=3),
+                                 Usage(promptTokens=15, completionTokens=4))
+        result = await draft_reminder(session)
+        self.assertEqual(result.draftId, draft_id)
+        self.assertFalse(result.reviewRequested)
+        self.assertEqual(result.usage.promptTokens, 15)
+
+    @patch("payflow_ai.collections.generate_plan")
     async def test_disputed_invoice_requests_internal_review_without_model(self, generate):
         session = AsyncMock()
         session.call_tool.side_effect = [

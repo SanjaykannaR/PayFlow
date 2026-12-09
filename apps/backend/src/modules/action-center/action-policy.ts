@@ -15,7 +15,7 @@ export const dateInIndia = (value = new Date()) => indiaDate.format(value);
 
 const bases: Record<Category, number> = {
   overdue_invoice: 30, high_risk: 42, upcoming_deadline: 18, pending_approval: 35,
-  unmatched_bank: 22, broken_promise: 45, unresolved_dispute: 44, cash_shortage: 70, failed_automation: 48,
+  unmatched_bank: 22, broken_promise: 45, unresolved_dispute: 44, cash_shortage: 70, failed_automation: 48, workflow_task: 30,
 };
 export const operations: Record<Category, readonly [string, string]> = {
   overdue_invoice: ["Review the outstanding balance and prepare a payment follow-up.",
@@ -36,6 +36,8 @@ export const operations: Record<Category, readonly [string, string]> = {
     "Check which expected receipts are reliable and review the timing of planned outflows."],
   failed_automation: ["Inspect the execution outcome and decide whether to retry through the source workflow.",
     "Verify the underlying condition and any delivery outcome before taking a manual action."],
+  workflow_task: ["Review the workflow execution and its related records.",
+    "Record the outcome on the task after completing the review."],
 };
 
 export function actionPriority(category: Category, dueDate: string, today: string, value: string | null, risk: string | null, urgent: boolean) {

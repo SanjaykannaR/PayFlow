@@ -1,4 +1,4 @@
-import { and, eq, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { collectionRuns, invoices, member, reminderDrafts } from "@payflow/db/schema";
 import type { Transaction } from "../identity/tenant-access.js";
 import { eligibleReminderDrafts } from "../collections/reminders.service.js";
@@ -9,6 +9,7 @@ export type InvoiceFact = {
   issuedOn: string; totalPaise: string; paid: string; previousPaid: string;
   latestReceipt: string | null; previousReceipt: string | null;
   disputed: boolean; previouslyDisputed: boolean;
+  disputedPaise?: string | null; previouslyDisputedPaise?: string | null;
   credit?: string; previousCredit?: string; writeOff?: string; previousWriteOff?: string; closedOn?: string | null; status?: string;
 };
 
@@ -18,7 +19,11 @@ export type FinancialTransaction = {
 };
 
 export async function invoiceFacts(tx: Transaction, org: string, end: string, previousEnd: string) {
-  const result = await tx.execute<InvoiceFact>(sql`
+  return (await tx.execute<InvoiceFact>(invoiceFactQuery(org, end, previousEnd))).rows;
+}
+
+export function invoiceFactQuery(org: string, end: string, previousEnd = end) {
+  return sql`
     with receipts as (
       select a.invoice_id,
         coalesce(sum(a.amount_paise) filter (where a.reversed_on is null or a.reversed_on > ${end}),0) as paid,
@@ -43,8 +48,10 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
         and created_at < ((${end}::date + 1)::timestamp at time zone 'UTC') group by resource_id
     ), dispute_flags as (
       select d.invoice_id,
-        bool_or(current_state.to_status in ('open','in_review')) as disputed,
-        bool_or(previous_state.to_status in ('open','in_review')) as previously_disputed
+        bool_or(current_state.to_status in (${activeDisputeStatusSql})) as disputed,
+        bool_or(previous_state.to_status in (${activeDisputeStatusSql})) as previously_disputed,
+        max(d.amount_paise) filter(where current_state.to_status in (${activeDisputeStatusSql})) as contested,
+        max(d.amount_paise) filter(where previous_state.to_status in (${activeDisputeStatusSql})) as previous_contested
       from payflow.disputes d
       left join lateral (
         select h.to_status from payflow.dispute_history h
@@ -66,6 +73,7 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
       coalesce(r.paid, 0)::text as paid, coalesce(r.previous_paid, 0)::text as "previousPaid",
       r.latest_receipt::text as "latestReceipt", r.previous_receipt::text as "previousReceipt",
       coalesce(d.disputed, false) as disputed, coalesce(d.previously_disputed, false) as "previouslyDisputed",
+      d.contested::text as "disputedPaise",d.previous_contested::text as "previouslyDisputedPaise",
       coalesce(cr.credit,0)::text as credit, coalesce(cr.previous_credit,0)::text as "previousCredit",
       coalesce(w.total,0)::text as "writeOff",coalesce(w.previous_total,0)::text as "previousWriteOff",
       (i.closed_at at time zone 'UTC')::date::text as "closedOn",i.status
@@ -77,8 +85,7 @@ export async function invoiceFacts(tx: Transaction, org: string, end: string, pr
     left join dispute_flags d on d.invoice_id = i.id
     where i.organization_id = ${org} and i.issued_at is not null
       and i.issued_at < ((${end}::date + 1)::timestamp at time zone 'UTC')
-  `);
-  return result.rows;
+  `;
 }
 
 export async function paymentRollup(tx: Transaction, org: string, period: Period, previous: Period) {

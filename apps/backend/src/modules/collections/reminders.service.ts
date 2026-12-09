@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
-import { and, asc, eq, gt, sql } from "@payflow/db/queries";
+import { activeDisputeStatusSql, and, asc, eq, gt, sql } from "@payflow/db/queries";
 import { collectionRuns, customers, disputes, invoices, reminderApprovals, reminderDeliveries, reminderDraftHistory, reminderDrafts } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { findInvoice } from "../invoices/invoices.service.js";
@@ -12,6 +12,8 @@ type Content = { subject: string; body: string };
 
 const scope = (orgId: string, draftId: string) =>
   and(eq(reminderDrafts.organizationId, orgId), eq(reminderDrafts.id, draftId));
+const laterDispute = sql`exists(select 1 from payflow.disputes h where h.organization_id=${invoices.organizationId}
+  and h.invoice_id=${invoices.id} and h.created_at>=${collectionRuns.createdAt})`;
 
 function approvalScope(
   orgId: string | typeof reminderDrafts.organizationId,
@@ -35,13 +37,14 @@ export function readDrafts(tx: Transaction) {
     body: reminderDrafts.body, approvalId: sql<string | null>`case when ${reminderApprovals.invalidatedAt} is null
       and ${customers.email} = ${reminderDrafts.recipient}
       and (${reminderDrafts.balanceAtDraft} is null or ${reminderDrafts.balanceAtDraft} = ${invoices.balancePaise})
-      and (${invoices.paymentSettledAt} is null or ${collectionRuns.createdAt} > ${invoices.paymentSettledAt}) then ${reminderApprovals.id} end`,
+      and (${invoices.paymentSettledAt} is null or ${collectionRuns.createdAt} > ${invoices.paymentSettledAt})
+      and not ${laterDispute} then ${reminderApprovals.id} end`,
     deliveryId: reminderDeliveries.id, deliveryStatus: reminderDeliveries.status,
     status: sql<"draft" | "approved" | "needs_revision" | "settled">`case
       when ${collectionRuns.createdAt} <= ${invoices.paymentSettledAt} then 'settled'
       when ${customers.email} is distinct from ${reminderDrafts.recipient}
         or (${reminderDrafts.balanceAtDraft} is not null and ${reminderDrafts.balanceAtDraft} <> ${invoices.balancePaise})
-        or ${reminderApprovals.invalidatedAt} is not null then 'needs_revision'
+        or ${laterDispute} or ${reminderApprovals.invalidatedAt} is not null then 'needs_revision'
       when ${reminderApprovals.id} is not null then 'approved' else 'draft' end`,
   }).from(reminderDrafts)
     .innerJoin(collectionRuns, and(eq(collectionRuns.organizationId, reminderDrafts.organizationId),
@@ -73,6 +76,9 @@ export async function lockDraft(tx: Transaction, orgId: string, id: string, revi
   if (invoice.paymentSettledAt && run.createdAt <= invoice.paymentSettledAt) {
     throw new ConflictException("This reminder predates invoice settlement. Generate a new draft if a balance is due.");
   }
+  const { rows: [disputedSince] } = await tx.execute(sql`select 1 from payflow.disputes h where h.organization_id=${orgId}
+    and h.invoice_id=${invoice.id} and h.created_at>=${run.createdAt} limit 1`);
+  if (disputedSince) throw new ConflictException("This reminder predates a dispute. Generate a fresh draft after resolution.");
   const [customer] = await tx.select({ email: customers.email }).from(customers)
     .where(and(eq(customers.organizationId, orgId), eq(customers.id, invoice.customerId))).for("share");
   return { draft, invoice, recipient: customer.email };
@@ -83,7 +89,7 @@ function activeDisputes(
 ) {
   return tx.select({ id: disputes.id }).from(disputes).where(and(
     eq(disputes.organizationId, orgId), eq(disputes.invoiceId, invoiceId),
-    sql`${disputes.status} in ('open', 'in_review')`,
+    sql`${disputes.status} in (${activeDisputeStatusSql})`,
   ));
 }
 
@@ -118,12 +124,14 @@ export function eligibleReminderDrafts(tx: Transaction, orgId: string) {
       sql`${customers.archivedAt} is null`, eq(customers.collectionPreference, "email"),
       eq(invoices.status, "issued"), gt(invoices.balancePaise, 0n),
       sql`(${reminderDrafts.balanceAtDraft} is null or ${reminderDrafts.balanceAtDraft} = ${invoices.balancePaise})`,
+      sql`(${collectionRuns.workflowTone} is null or ${reminderDrafts.approvalRequestedAt} is not null)`,
       sql`(exists (select 1 from payflow.approval_requests a where a.organization_id=${orgId}
         and a.resource_id=${reminderDrafts.id} and a.type in ('reminder','formal_communication')
         and a.status='pending' and a.amount_paise=${invoices.balancePaise}::text and a.expires_at>statement_timestamp())
         or not exists (select 1 from payflow.approval_requests a
           where a.organization_id=${orgId} and a.resource_id=${reminderDrafts.id} and a.type in ('reminder','formal_communication')))`,
       sql`(${invoices.paymentSettledAt} is null or ${collectionRuns.createdAt} > ${invoices.paymentSettledAt})`,
+      sql`not ${laterDispute}`,
       sql`not exists (${approvals})`, sql`not exists (${activeDisputes(tx, orgId, invoices.id)})`))
     .as("eligible_drafts");
 }
@@ -154,6 +162,9 @@ export class RemindersService {
   edit(headers: Headers, orgId: string, id: string, revision: number, content: Content) {
     return this.access.within(headers, orgId, "write", async (tx, actorId) => {
       const { draft, invoice, recipient } = await lockDraft(tx, orgId, id, revision);
+      const [run] = await tx.select({ workflowTone: collectionRuns.workflowTone }).from(collectionRuns)
+        .where(and(eq(collectionRuns.organizationId, orgId), eq(collectionRuns.id, draft.runId)));
+      if (run.workflowTone) throw new ConflictException("Review workflow reminder edits in the Approval Center");
       if (!recipient) throw new ConflictException("Add a billing email before updating this draft");
       const [approval] = await tx.select().from(reminderApprovals).where(approvalScope(orgId, id, revision));
       const [delivery] = approval ? await tx.select({ status: reminderDeliveries.status }).from(reminderDeliveries)

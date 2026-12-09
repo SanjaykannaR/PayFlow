@@ -48,11 +48,11 @@ export class CollectionsService {
   }
 
   async reserveRun(tx: Transaction, organizationId: string, invoiceId: string, actorId: string, language: Language,
-    source: "legacy" | "manual" | "scheduled", idempotencyKey?: string) {
+    source: "legacy" | "manual" | "scheduled", idempotencyKey?: string, workflowTone?: "auto" | "formal") {
     await findInvoice(tx, organizationId, invoiceId);
     const capability = randomBytes(32).toString("base64url");
     const [run] = await tx.insert(collectionRuns).values({ organizationId, invoiceId, actorId, source, language,
-      idempotencyKey, capabilityHash: capabilityHash(capability), expiresAt: sql`clock_timestamp() + interval '5 minutes'` })
+      idempotencyKey, workflowTone, capabilityHash: capabilityHash(capability), expiresAt: sql`clock_timestamp() + interval '5 minutes'` })
       .onConflictDoNothing({ target: [collectionRuns.organizationId, collectionRuns.idempotencyKey] })
       .returning({ id: collectionRuns.id });
     if (!run) {
@@ -102,7 +102,8 @@ export class CollectionsService {
       const [review] = await tx.select({ id: auditEvents.id }).from(auditEvents).where(and(eq(auditEvents.organizationId, organizationId),
         eq(auditEvents.resourceId, runId), eq(auditEvents.action, "collections.dispute_review_requested"))).limit(1);
       if (review) outcome = "dispute_review";
-      if (draft && !draft.approvalRequestedAt && !await recoverDraftApproval(tx, run, draft)) outcome = "approval_ineligible";
+      if (run.finishedAt) return { status: draft ? "drafted" : "failed" } as const;
+      if (draft && !run.workflowTone && !draft.approvalRequestedAt && !await recoverDraftApproval(tx, run, draft)) outcome = "approval_ineligible";
       await tx.update(collectionRuns).set({ finishedAt: sql`clock_timestamp()`, outcome, promptTokens, completionTokens })
         .where(and(eq(collectionRuns.organizationId, organizationId), eq(collectionRuns.id, runId)));
       await recordEvent(tx, { organizationId, actorId: run.actorId, resourceId: runId, action: "collections.run_finished",
@@ -212,7 +213,7 @@ export class CollectionsService {
       case "get_invoice_details": {
         if (eligibility !== "eligible") return { ...base, language: run.language, tone: null, duplicate: false };
         const history = await evidence();
-        return { ...base, language: run.language, tone: collectionTone(dueIn, history.behavior), dueIn,
+        return { ...base, language: run.language, tone: run.workflowTone === "formal" ? "formal" : collectionTone(dueIn, history.behavior), dueIn,
           duplicate: await hasRecentDraft(tx, run, customer.email!, invoice.balancePaise) };
       }
       case "get_customer_payment_history": {
@@ -228,6 +229,10 @@ export class CollectionsService {
       case "get_communication_history": return communicationHistory(tx, organizationId, invoice.customerId);
       case "get_payment_promises": return promises();
       case "create_approval_request": {
+        if (run.workflowTone) {
+          if (!approvalDraft) throw new ConflictException("An eligible current draft is required");
+          return { draftId: approvalDraft.id, revision: approvalDraft.revision, state: "workflow_managed" };
+        }
         if (eligibility === "disputed") return requestDisputeReview(tx, run);
         const draft = approvalDraft;
         if (!draft || eligibility !== "eligible" || draft.balanceAtDraft !== invoice.balancePaise || draft.recipient !== customer.email) {
@@ -238,7 +243,7 @@ export class CollectionsService {
       case "create_reminder_draft": {
         if (eligibility !== "eligible" || !customer.email) throw new ConflictException("Invoice is ineligible for drafting");
         const history = await evidence();
-        const plan = draftPlan(args, collectionTone(dueIn, history.behavior));
+        const plan = draftPlan(args, run.workflowTone === "formal" ? "formal" : collectionTone(dueIn, history.behavior));
         const rendered = renderReminder(run.language, plan, customer.name, invoice, today, (await promises()).nextOn);
         const existing = await priorDraft();
         if (existing) {
