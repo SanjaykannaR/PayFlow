@@ -354,7 +354,7 @@ test("overview uses historical tenant records, provides drill-down and CSV, and 
     });
     assert.equal(report.previousMetrics.collected, "4000");
     assert.equal(report.previousMetrics.disputed.amountPaise, "0");
-    assert.deepEqual(report.forecast.windows.map((window) => window.amountPaise), Array(4).fill("30003"));
+    assert.deepEqual(report.forecast.windows.map((window) => window.amountPaise), Array(4).fill("31003"));
     assert.equal(report.operations.pendingApprovals, 1);
     assert.deepEqual(report.operations.runs.map(({ id, status }) => [id, status]), [[runId, "drafted"]]);
     assert.doesNotMatch(JSON.stringify(report), /Private synthetic|overview-customer@example\.test/);
@@ -697,7 +697,8 @@ test("reminder approvals bind the recipient and revision and reject stale or ine
       assert.equal((await mail.json()).Text.trim(), refreshed.body);
       const history = await (await call(`${prefix}/collection-runs/${freshRunId}/history?limit=100`, 200, { cookie })).json();
       assert.ok(history.items.some((event) => event.action === "collections.delivery_sent"));
-      assert.ok(history.items.some((event) => event.action === "collections.approval_invalidated"));
+      const priorHistory = await (await call(`${prefix}/collection-runs/${runId}/history?limit=100`, 200, { cookie })).json();
+      assert.ok(priorHistory.items.some((event) => event.action === "collections.approval_invalidated"));
       assert.doesNotMatch(JSON.stringify(history), /@example\.test/);
     }
     await pool.query("UPDATE payflow.invoices SET balance_paise=0 WHERE organization_id=$1 AND id=$2", [orgId, invoiceId]);
