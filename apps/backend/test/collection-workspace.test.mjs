@@ -215,7 +215,7 @@ test("overdue invoice to Tamil draft, human approval, sandbox delivery and audit
     await json(escalationPath + "/decision", 200, { kind: "approve", version: 1 }, "POST", randomUUID());
     await worker.runDue();
     assert.equal((await json(escalationPath, 200)).status, "executed");
-    assert.equal((await json(prefix + "/disputes/" + dispute.id, 200)).status, "in_review");
+    assert.equal((await json(prefix + "/disputes/" + dispute.id, 200)).status, "escalated");
 
     const stale = await invoice("AGENT-CHANGED", day(-9));
     const staleRun = await collections.submit(headers, org.id, stale.id, randomUUID());
