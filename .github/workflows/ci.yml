@@ -69,7 +69,7 @@ jobs:
           uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --port 8000 &
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ | grep -F 'PayFlow AI' > /dev/null
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/api/v1/health | grep -F '"status":"ok"'
-          curl --fail --silent --show-error http://127.0.0.1:3001/api/v1/docs-json | grep -F '/api/v1/health'
+          curl --fail --silent --show-error http://127.0.0.1:3001/api/v1/docs-json | grep -o '"/api/v1/health"' > /dev/null
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | grep -F '"status":"ok"'
           pnpm --filter @payflow/backend test:identity
           pnpm --filter @payflow/backend test:customers
