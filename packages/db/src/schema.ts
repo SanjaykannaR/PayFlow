@@ -154,6 +154,7 @@ export const invoices = payflow.table("invoices", {
   unique("invoice_organization_number_unique").on(table.organizationId, table.number),
   unique("invoice_org_source_unique").on(table.organizationId, table.sourceHash),
   index("invoice_org_customer_idx").on(table.organizationId, table.customerId),
+  index("invoice_report_issue_idx").on(table.organizationId, table.issuedAt, table.id),
   check("invoice_balance_check", sql`${table.totalPaise} > 0 AND ${table.balancePaise} BETWEEN 0 AND ${table.totalPaise}`),
   check("invoice_status_check", sql`(${table.status} = 'draft' and ${table.issuedAt} is null and ${table.closedAt} is null) or
     (${table.status} = 'issued' and ${table.issuedAt} is not null and ${table.closedAt} is null) or
@@ -584,6 +585,7 @@ export const auditEvents = payflow.table("audit_events", {
 }, (table) => [
   primaryKey({ columns: [table.organizationId, table.id] }),
   index("audit_org_resource_idx").on(table.organizationId, table.resourceId),
+  index("audit_report_action_date_idx").on(table.organizationId, table.action, table.createdAt),
 ]);
 
 export const collectionRuns = payflow.table("collection_runs", {
@@ -605,6 +607,7 @@ export const collectionRuns = payflow.table("collection_runs", {
 }, (table) => [
   primaryKey({ columns: [table.organizationId, table.id] }),
   unique("collection_run_org_idempotency_unique").on(table.organizationId, table.idempotencyKey),
+  index("collection_report_date_idx").on(table.organizationId, table.createdAt, table.id),
   foreignKey({ name: "collection_run_invoice_tenant_fk", columns: [table.organizationId, table.invoiceId],
     foreignColumns: [invoices.organizationId, invoices.id] }),
 ]);

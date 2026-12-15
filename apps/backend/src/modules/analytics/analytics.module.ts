@@ -10,6 +10,7 @@ import { summarizeReceivables } from "./receivables-summary.js";
 import { OverviewController } from "./overview.controller.js";
 import { OverviewInsightService } from "./overview-insights.js";
 import { ReportsController } from "../reports/reports.controller.js";
+import { ReportConfigurations } from "../reports/report-config.js";
 
 function outstandingInvoices(orgId: string) {
   return and(eq(invoices.organizationId, orgId), eq(invoices.status, "issued"), gt(invoices.balancePaise, 0n));
@@ -60,6 +61,7 @@ export class AnalyticsModule {
   static register(identity: Identity): DynamicModule {
     return { module: AnalyticsModule, providers: [
       { provide: TenantAccess, useValue: new TenantAccess(identity) },
+      { provide: ReportConfigurations, useValue: new ReportConfigurations(identity) },
       { provide: OverviewInsightService, useValue: new OverviewInsightService(identity) },
     ] };
   }

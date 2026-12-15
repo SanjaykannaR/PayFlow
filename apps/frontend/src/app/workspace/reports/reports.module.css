@@ -1,0 +1,31 @@
+.workspace { display:grid; gap:24px; }
+.heading { display:flex; flex-wrap:wrap; gap:16px; justify-content:space-between; align-items:end; }
+.filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:14px; }
+.filters label { display:grid; gap:6px; font-size:13px; font-weight:600; }
+.card { padding:24px; border-radius:16px; }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
+.metric { padding:20px; background:white; border:1px solid #e6e0ef; border-radius:14px; display:grid; gap:8px; }
+.metric strong { font-size:24px; color:#473071; font-variant-numeric:tabular-nums; }
+.metric small { color:#736a82; }
+.chart { display:grid; gap:14px; margin-top:20px; }
+.bar { display:grid; grid-template-columns:130px minmax(50px,1fr) 140px; gap:12px; align-items:center; font-size:13px; }
+.track { height:14px; background:#f0eafa; border-radius:4px; overflow:hidden; }
+.fill { height:100%; background:#7052b4; min-width:2px; }
+.table { overflow:auto; }
+.table table { width:100%; border-collapse:collapse; font-size:13px; }
+.table th,.table td { text-align:left; padding:14px 10px; border-bottom:1px solid #e8e3ef; }
+.table th { background:#f6f3fa; color:#6b5e7e; font-weight:600; }
+.table td:last-child { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.table a { color:#614398; text-decoration:underline; }
+.notes { color:#71667e; font-size:13px; line-height:1.7; }
+@media(max-width:640px) { .card{padding:16px} .bar{grid-template-columns:90px 1fr 100px;gap:6px;font-size:11px} }
+@media print {
+  :global([data-collapsed]) { display:block!important; }
+  :global(body) { background:white!important; }
+  :global(aside),:global(nav),:global(header),.noprint { display:none!important; }
+  :global(main) { margin:0!important; padding:0!important; width:100%!important; }
+  .card,.metric { box-shadow:none!important; break-inside:avoid; }
+  .table{overflow:visible} .table tr{break-inside:avoid} .table thead{display:table-header-group}
+  .metrics{grid-template-columns:repeat(3,1fr)}
+}
+

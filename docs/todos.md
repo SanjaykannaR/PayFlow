@@ -200,3 +200,11 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - The repository runs backend tests with Node's test runner, Python tests with `unittest`, and the browser demo with Playwright. Jest and Vitest suites are still absent. Hosted verification is disposable and uses Mailpit. Persistent staging and staging mail configuration remain open.
 - The local browser preview was refreshed with two synthetic organizations, 10 customers, 18 invoices, and four sample reminder drafts. The preview contains overdue, partially paid, paid, and disputed invoices. The hosted seed remains the reproducible setup for a fresh test instance.
 - The latest [baseline run](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047282179) and [live release run](https://github.com/SanjaykannaR/PayFlow/actions/runs/47047281659) passed at `68ca25e`. The live run verified the redesigned workspace against Groq and Mailpit. Updating both workflows to `pnpm/action-setup@v5` cleared the Node.js 20 warning.
+
+### Reports release verification
+
+- [x] Verify twelve reports, tenant permissions, ledger reconciliation, reversal handling and partial disputes locally.
+- [x] Verify report pagination, internal scheduling concurrency and role revocation.
+- [x] Inspect mobile and desktop reports and PDF export pages.
+- [ ] Run the updated reporting CI job in the hosted release stack.
+- [ ] Verify representative production volumes and tune export limits from measured latency.

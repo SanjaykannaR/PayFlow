@@ -7,7 +7,7 @@ import type { Filters, Kind } from "./report-input.js";
 export type Row = { date: string; label: string; detail: string; customer: string; value: string | null; href: string; bucket: string };
 export type Summary = Record<string,string|null>;
 export type Series = { label: string; value: string };
-export type Dataset = { metrics: Summary; chart: Series[]; recoveryTrend: Series[]; items: Row[]; total: number };
+export type Dataset = { metrics: Summary; chart: Series[]; recoveryTrend: Series[]; items: Row[]; total: number; context?: string[] };
 
 function records(type: Kind, org: string, p: Period, f: Filters) {
   const link = sql`'/workspace/invoices?invoice=' || id`;
@@ -21,7 +21,12 @@ function records(type: Kind, org: string, p: Period, f: Filters) {
     case "statement": return sql`${invoice(sql`'Invoice'::text`,sql`gross`,sql`"issuedOn" between ${p.from} and ${p.to}`,sql`"issuedOn"`)}
       union all select date::text,'Payment '||method,customer,'Cash movement',(-amount)::text,'/workspace/payments/'||id,'Cash movement' from cash where ${selected}
       union all select (c.created_at at time zone 'UTC')::date::text,'Credit on '||i.number,i.customer,'Credit',(-c.amount_paise)::text,'/workspace/invoices?invoice='||i.id,'Credit'
-      from payflow.invoice_credits c join inv i on i.id=c.invoice_id where c.organization_id=${org} and (c.created_at at time zone 'UTC')::date between ${p.from} and ${p.to}`;
+      from payflow.invoice_credits c join inv i on i.id=c.invoice_id where c.organization_id=${org} and (c.created_at at time zone 'UTC')::date between ${p.from} and ${p.to}
+      union all select "closedOn",number,customer,'Cancellation',(-greatest(0,gross-credit::numeric-paid_amount))::text,${link},'Cancellation'
+        from inv where state='cancelled' and "closedOn" between ${p.from} and ${p.to}
+      union all select (a.created_at at time zone 'UTC')::date::text,i.number,i.customer,'Write-off',(-(a.metadata->>'amountPaise')::numeric)::text,
+        '/workspace/invoices?invoice='||i.id,'Write-off' from payflow.audit_events a join inv i on i.id::text=a.resource_id::text
+        where a.organization_id=${org} and a.action='invoice.written_off' and a.created_at>=${start(p)} and a.created_at<${end(p)}`;
     case "behavior": return invoice(sql`case when late=0 then 'On time' else 'Late' end`,sql`late`,sql`settled`,sql`"latestReceipt"`);
     case "performance": return invoice(sql`state`,sql`paid::numeric`,sql`cohort`);
     case "outstanding": return invoice(sql`state`,sql`balance`,sql`balance>0`);

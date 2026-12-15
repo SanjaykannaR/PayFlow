@@ -35,9 +35,7 @@ export const workspaceGroups: { label: string; modules: WorkspaceModule[] }[] = 
   { label: "Financial Intelligence", modules: [
     { slug: "cash-flow", label: "Cash Flow", icon: ChartNoAxesCombined },
     { slug: "disputes", label: "Disputes", icon: Scale },
-    { slug: "reports", label: "Reports", icon: ChartPie,
-      description: "Report filters, collection performance reports, and exports are under development.",
-      existingPage: { href: "/workspace#receivables-aging", label: "View the receivables aging breakdown" } },
+    { slug: "reports", label: "Reports", icon: ChartPie },
   ] },
   { label: "Administration", modules: [
     { slug: "team-management", label: "Team Management", icon: UsersRound, access: "manager",

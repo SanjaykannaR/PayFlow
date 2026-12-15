@@ -1,0 +1,3 @@
+CREATE INDEX "audit_report_action_date_idx" ON "payflow"."audit_events" USING btree ("organization_id","action","created_at");--> statement-breakpoint
+CREATE INDEX "collection_report_date_idx" ON "payflow"."collection_runs" USING btree ("organization_id","created_at","id");--> statement-breakpoint
+CREATE INDEX "invoice_report_issue_idx" ON "payflow"."invoices" USING btree ("organization_id","issued_at","id");

@@ -42,6 +42,7 @@ export function pdf(report: Report) {
   function cells(values:string[],widths:number[],header=false) {
     doc.font(header?"Helvetica-Bold":"Helvetica").fontSize(9);
     const h=Math.max(22,...values.map((s,i)=>doc.heightOfString(s,{width:widths[i]-10})+10));
+    space(h);
     if(header) doc.rect(42,y,511,h).fill("#EEEAF8");
     let x=47;
     values.forEach((s,i)=>{doc.fillColor(ink).text(s,x,y+4,{width:widths[i]-10});x+=widths[i];});
@@ -69,6 +70,21 @@ export function pdf(report: Report) {
     const h=Math.max(22,...values.map((s,i)=>doc.heightOfString(s,{width:widths[i]-10})+10));
     if(y+h>755){doc.addPage();heading();tableHead();}
     cells(values,widths);
+  }
+  y += 16;
+  line("Calculation notes");
+  for (const note of report.notes) {
+    doc.font("Helvetica").fontSize(9);
+    space(doc.heightOfString(note, { width: 511 }) + 12);
+    doc.fillColor(ink).text(note, 42, y, { width: 511 });
+    y = doc.y + 10;
+  }
+  for (const [name, unit, formula] of Object.values(report.definitions)) {
+    const explanation = (name + " (" + unit + ") - " + formula).replaceAll("−", "-");
+    doc.font("Helvetica").fontSize(9);
+    space(doc.heightOfString(explanation, { width: 511 }) + 12);
+    doc.fillColor(ink).text(explanation, 42, y, { width: 511 });
+    y = doc.y + 10;
   }
   doc.end();return output;
 }

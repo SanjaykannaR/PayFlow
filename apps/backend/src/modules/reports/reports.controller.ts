@@ -1,18 +1,36 @@
 import type { IncomingMessage } from "node:http";
-import { Controller, Get, Header, Param, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Header, Inject, Param, Post, Query, Req, Res, StreamableFile } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
-import { TenantAccess, type Identity } from "../identity/tenant-access.js";
+import { TenantAccess } from "../identity/tenant-access.js";
 import { uuidPipe } from "../receivables/input.js";
 import { ApiTenantAccess } from "../receivables/openapi.js";
 import { filters, kind, restricted } from "./report-input.js";
 import { csv, pdf } from "./report-export.js";
 import { generate } from "./report-service.js";
+import { ReportConfigurations } from "./report-config.js";
 
 @ApiTags("Reports")
 @ApiTenantAccess()
 @Controller("orgs/:orgId/reports")
 export class ReportsController {
-  constructor(private readonly access: TenantAccess) {}
+  constructor(@Inject(TenantAccess) private readonly access: TenantAccess,
+    @Inject(ReportConfigurations) private readonly configs: ReportConfigurations) {}
+
+  @Get("configurations")
+  @Header("Cache-Control", "private, no-store")
+  configurations(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string) {
+    return this.configs.list(request.headers, org);
+  }
+
+  @Post("configurations")
+  save(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Body() body: unknown) {
+    return this.configs.save(request.headers, org, body);
+  }
+
+  @Delete("configurations/:id")
+  remove(@Req() request: IncomingMessage, @Param("orgId", uuidPipe) org: string, @Param("id", uuidPipe) id: string) {
+    return this.configs.remove(request.headers, org, id);
+  }
 
   @Get(":kind")
   @Header("Cache-Control", "private, no-store")
@@ -30,7 +48,7 @@ export class ReportsController {
     if(input.format==="pdf") {
       response.setHeader("Content-Type","application/pdf");
       response.setHeader("Content-Disposition",`attachment; filename="payflow-${type}-${input.period.to}.pdf"`);
-      return pdf(result);
+      return new StreamableFile(await pdf(result));
     }
     return result;
   }

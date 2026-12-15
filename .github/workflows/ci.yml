@@ -58,6 +58,8 @@ jobs:
           export PAYFLOW_TEST_WORKFLOW_BROWSER=1
           export PAYFLOW_TEST_CASH_BROWSER=1
           export PAYFLOW_TEST_DISPUTES_BROWSER=1
+          export PAYFLOW_TEST_REPORT_BROWSER=1
+          export PAYFLOW_REPORT_WORKER=0
           export PAYFLOW_RISK_SCHEDULER=0
           export PAYFLOW_COLLECTION_SCHEDULER=0
           export PAYFLOW_APPROVAL_WORKER=0
@@ -83,6 +85,7 @@ jobs:
           pnpm --filter @payflow/backend test:workflows
           pnpm --filter @payflow/backend test:cash-flow
           pnpm --filter @payflow/backend test:disputes
+          pnpm --filter @payflow/backend test:reports
       - name: Stop local dependencies
         if: always()
         run: docker compose down -v

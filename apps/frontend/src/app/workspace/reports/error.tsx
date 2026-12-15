@@ -1,0 +1,1 @@
+"use client"; export default function Error({reset}:{reset:()=>void}) { return <div role="alert"><p>Reports are unavailable.</p><button className="secondary" onClick={reset}>Try again</button></div>; }

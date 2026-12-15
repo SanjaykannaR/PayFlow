@@ -22,7 +22,7 @@ The new routes require an authenticated user with a selected organization member
 | 1. Navigation foundation | Implemented | Grouped navigation, protected module routes, responsive drawer, compact controls, and live counters. Dedicated pages indicate where features are still under development. |
 | 2. Receivables expansion | Implemented | Customer 360, enterprise Invoices, Payments, and Bank Reconciliation are available. |
 | 3. AI and automation | Implemented | Risk Intelligence, AI Collection, Workflow Automation, the Approval Center, and the Action Center are available. |
-| 4. Financial intelligence | Partially implemented | Cash Flow Intelligence and Disputes are available. A dedicated Reports workspace remains open. |
+| 4. Financial intelligence | Implemented | Cash Flow Intelligence, Disputes, and the Reports workspace are available. |
 | 5. Administration | Pending | Build Team Management, Audit Logs, and organization Settings. |
 | 6. Quality assurance | Pending | Extend integration, tenant isolation, responsive, and performance coverage as each module ships. |
 
@@ -44,7 +44,7 @@ Completed covers the current scope. Partially implemented means some requested f
 | Approvals | Completed | Central dashboard and sidebar count, versioned review, six action types, assignments, expiry, approval history, idempotent execution, and two-person approval for sensitive actions. | Add new action types as Workflows and Disputes expand. |
 | Cash Flow | Completed | Confirmed cash with posted adjustments, planned income and recurring expenses, 7/30/60/90-day three-scenario forecasts, shortage alerts, what-if simulation, snapshots, and advisory AI explanations. | Verify explanations against the deployment AI provider. |
 | Disputes | Completed | Case register, partial disputes, assignments, evidence attachments, notes, communications, approved manual drafts, settlement records, AI briefs, and official MSME escalation links. | Verify the dispute assistant with the deployment AI provider. |
-| Reports | Partially implemented | Aging and receivables analytics on the overview. | Dedicated reports, date and customer filters, collection performance, payment behavior, and CSV/PDF exports. |
+| Reports | Completed | Twelve reports using organization records, closing and period metrics, previous-period comparisons, customer/status/risk filters, record links, pagination, CSV/PDF exports, print layouts, saved configurations and daily internal generation. | Historical cash forecasts require saved snapshots. Export limit is 10,000 rows. |
 | Team Management | Partially implemented | Better Auth memberships, roles, and invitations from the workspace profile menu. | Dedicated member list, role assignment, and member status controls. |
 | Audit Logs | Partially implemented | Persisted financial and AI audit events and invoice-level collection execution history. | Organization-wide audit search, filters, and views for approvals and workflow activity. |
 | Settings | Pending | Navigation route and existing organization controls in the profile menu. | Organization profile, payment terms, notification and collection policies, email and AI configuration, security preferences, and integrations. |
@@ -78,3 +78,7 @@ Both Cash Flow Python tests passed, including the authenticated AI endpoint with
 On 9 December 2026, a fresh PostgreSQL instance applied migrations through `0022_dispute_management.sql`. All six Disputes tests passed, including Chromium at 390 and 1440 pixels. Integration tests covered protected uploads, assignment and tenant permissions, reminder holds, partial exposure in forecasts and risk, negotiated settlements, and a concurrent evidence upload during AI generation. All three TypeScript packages passed type checking and builds, and all 14 Python tests passed. Live dispute model verification remains open.
 
 This checklist covers the workspace expansion. The original release checklist is in [Implementation checklist](../todos.md).
+
+### Reports verification
+
+On 15 December 2026, reporting integration and input checks passed across all twelve report kinds. Chromium verified the workspace at 390 and 1440 pixels. Fixed paise fixtures reconcile with Overview and Cash Flow, including reversals, partial disputes and pagination. Concurrent internal generation persisted one result and role revocation disabled scheduling. CSV and two-page A4 PDF exports passed API checks and visual inspection. Type checks and production builds passed. Existing receivables, cash flow and dispute suites passed 26 tests with five opt-in browser/live tests skipped. The two report tests passed with reports browser checks enabled. The repository has no configured lint command. Hosted CI is configured for reports and was not run in this implementation session.
