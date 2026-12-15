@@ -135,7 +135,8 @@ test("frontend protects the workspace and persists organization selection throug
         assert.equal(module.status, 200, `Could not open ${slug}`);
         const readyModules = { "action-center": /Task queue/, payments: /Payment directory/, reconciliation: /Bank transactions/,
           "risk-intelligence": /Customer risk directory/, "ai-collection": /Collection Queue/, workflows: /Organization workflows/,
-          approvals: /Approval Center/, "cash-flow": /Cash projection/, disputes: /Dispute register/ };
+          approvals: /Approval Center/, "cash-flow": /Cash projection/, disputes: /Dispute register/,
+          reports: /Reports &amp; analytics/ };
         const expected = readyModules[slug] ?? /under development/;
         assert.match(await module.text(), expected);
       }
