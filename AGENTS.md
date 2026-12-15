@@ -29,6 +29,27 @@ PayFlow AI is an industry-grade, multi-tenant B2B SaaS application for the Geeks
 10. Secure, responsive enterprise UI.
 11. Payment dispute tracking and resolution workflows.
 
+## Repository Agent Instructions
+
+AI system design
+Before implementing, modifying, or reviewing any AI/LLM, RAG, agent, embedding, or AI workflow feature, read and follow AI_SYSTEM_DESIGN_RULES.md in full.
+
+Inspect the existing repository and reuse its architecture and conventions.
+Apply mandatory security and correctness rules wherever applicable.
+
+Assess all ten design categories; implement only infrastructure justified by the workload. Document non-applicable and deferred rules with reasons, risks, and upgrade triggers.
+
+Verify provider limits, pricing, and capabilities rather than inventing values.
+
+Run relevant tests and provide the implementation report specified in the rulebook.
+
+If requirements conflict or critical information is missing, identify the issue rather than silently weakening safeguards.
+
+These instructions supplement the repository's existing conventions and requirements.
+
+If this repository already has an AGENTS.md, merge this section into it instead of replacing the existing file.
+
+
 ## Architecture and engineering rules
 
 - Inspect the existing code, scoped instructions, and technical documentation before implementing a module. Extend the current application and technology stack. Reuse existing components, utilities, services, and schemas where they fit, and keep module responsibilities clear.
