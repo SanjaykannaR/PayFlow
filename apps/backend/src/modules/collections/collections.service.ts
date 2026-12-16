@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { and, asc, drizzle, eq, gt, sql } from "@payflow/db/queries";
-import { auditEvents, collectionRuns, reminderDraftHistory, reminderDrafts } from "@payflow/db/schema";
+import { auditEvents, collectionRuns, reminderDraftHistory, reminderDrafts, organizationPreferences } from "@payflow/db/schema";
 import { parseCustomerInput } from "../customers/customer-input.js";
 import { requireMembership, TenantAccess, type Identity, type Transaction } from "../identity/tenant-access.js";
 import { findInvoice } from "../invoices/invoices.service.js";
@@ -40,15 +40,20 @@ export class CollectionsService {
   }
 
   startRun(headers: IncomingMessage["headers"], org: string, invoice: string, idempotencyKey?: string,
-    language: Language = "en", source: "legacy" | "manual" = "legacy") {
+    language: Language | undefined = undefined, source: "legacy" | "manual" = "legacy") {
     const organizationId = identifier(org, "organizationId");
     const invoiceId = identifier(invoice, "invoiceId");
-    return this.access.within(headers, organizationId, "write", (tx, actorId) =>
-      this.reserveRun(tx, organizationId, invoiceId, actorId, language, source, idempotencyKey));
+    return this.access.within(headers, organizationId, "write", async (tx, actorId) => {
+      const [settings]=await tx.select({preferences:organizationPreferences.preferences}).from(organizationPreferences).where(eq(organizationPreferences.organizationId,organizationId));
+      return this.reserveRun(tx, organizationId, invoiceId, actorId, language??settings?.preferences.collectionLanguage??"en", source, idempotencyKey);
+    });
   }
 
   async reserveRun(tx: Transaction, organizationId: string, invoiceId: string, actorId: string, language: Language,
     source: "legacy" | "manual" | "scheduled", idempotencyKey?: string, workflowTone?: "auto" | "formal") {
+    const [organizationSettings]=await tx.select({preferences:organizationPreferences.preferences}).from(organizationPreferences)
+      .where(eq(organizationPreferences.organizationId,organizationId));
+    if(organizationSettings?.preferences.aiEnabled===false)throw new ConflictException("AI collection is disabled by organization settings");
     await findInvoice(tx, organizationId, invoiceId);
     const capability = randomBytes(32).toString("base64url");
     const [run] = await tx.insert(collectionRuns).values({ organizationId, invoiceId, actorId, source, language,
@@ -69,7 +74,7 @@ export class CollectionsService {
     return { runId: run.id, capability };
   }
 
-  async submit(headers: IncomingMessage["headers"], organizationId: string, invoiceId: string, key: string, language: Language = "en") {
+  async submit(headers: IncomingMessage["headers"], organizationId: string, invoiceId: string, key: string, language?: Language) {
     const { runId, capability } = await this.startRun(headers, organizationId, invoiceId, key, language, "manual");
     if (capability) await this.dispatch(organizationId, runId, capability);
     return { runId };

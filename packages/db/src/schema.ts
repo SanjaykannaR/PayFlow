@@ -15,6 +15,14 @@ export const organizations = payflow.table("organizations", {
   metadata: text(),
 });
 
+export const organizationPreferences = payflow.table("organization_preferences", {
+  organizationId: uuid("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  preferences: jsonb().$type<{ defaultPaymentTermsDays:number; collectionLanguage:"en"|"ta"; aiEnabled:boolean; requireApproval:boolean }>().notNull()
+    .default({defaultPaymentTermsDays:30,collectionLanguage:"en",aiEnabled:true,requireApproval:true}),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow(),
+});
+
 export const member = payflow.table("member", {
   id: text().primaryKey(),
   organizationId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),

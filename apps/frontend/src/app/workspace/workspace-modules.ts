@@ -42,7 +42,7 @@ export const workspaceGroups: { label: string; modules: WorkspaceModule[] }[] = 
     { slug: "team-management", label: "Team Management", icon: UsersRound, access: "team" },
     { slug: "audit-logs", label: "Audit Logs", icon: History, access: "audit" },
     { slug: "settings", label: "Settings", icon: Settings, access: "settings", placement: "footer",
-      description: "Organization preferences and integration settings are under development." },
+      description: "Organization profile, invoice, collection and risk settings" },
   ] },
 ];
 

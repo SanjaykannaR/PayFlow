@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+
 const origin = new URL(process.env.BETTER_AUTH_URL ?? "http://127.0.0.1:3001").origin;
 if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)) {
   throw new Error("Seed the demo through a loopback backend");
@@ -48,6 +51,7 @@ if (account.status === 401) {
 cookie = account.headers.getSetCookie().map((value) => value.split(";")[0])
   .find((value) => value.startsWith("payflow.session_token=") || value.startsWith("__Secure-payflow.session_token="));
 if (!cookie) throw new Error("The demo owner session could not be created");
+const ownerId = (await account.clone().json()).user.id;
 
 function dateIn(days) {
   const date = new Date();
@@ -61,12 +65,14 @@ const tenants = [
     description: "Printed corrugated cartons", key: "00000000-0000-4000-8000-000000000302" },
 ];
 const organizations = await (await request("/api/auth/organization/list")).json();
+const seededOrganizations = new Map();
 for (const tenant of tenants) {
   const existing = organizations.find(({ slug }) => slug === tenant.slug);
   const org = existing ?? await (await request("/api/auth/organization/create", {
     method: "POST", body: { name: tenant.name, slug: tenant.slug },
   })).json();
   const path = `/api/v1/orgs/${org.id}`;
+  seededOrganizations.set(tenant.slug, org.id);
   const billingEmail = `accounts@${tenant.slug}.example.test`;
   const customers = await all(`${path}/customers`);
   const customer = customers.find(({ email }) => email === billingEmail) ??
@@ -103,4 +109,38 @@ for (const tenant of tenants) {
     }
   }
   console.log(`Seeded ${tenant.name}`);
+}
+
+async function demoUser(userEmail, name) {
+  const signIn = await fetch(new URL("/api/auth/sign-in/email", origin), {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: userEmail, password }),
+  });
+  const response = signIn.status === 401 ? await fetch(new URL("/api/auth/sign-up/email", origin), {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: userEmail, name, password }),
+  }) : signIn;
+  if (!response.ok) throw new Error(`Could not prepare demo member ${userEmail} (${response.status})`);
+  return (await response.json()).user.id;
+}
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+try {
+  const primary = seededOrganizations.get("demo-sahyadri-precision");
+  for (const demoMember of [
+    { email: "finance-demo@example.test", name: "Demo Finance Manager", role: "finance_manager" },
+    { email: "accountant-demo@example.test", name: "Demo Accountant", role: "accountant" },
+    { email: "viewer-demo@example.test", name: "Demo Read-only Viewer", role: "viewer" },
+  ]) {
+    const userId = await demoUser(demoMember.email, demoMember.name);
+    const result = await pool.query(`insert into payflow.member(id,"organizationId","userId",role,"createdAt")
+      values($1,$2,$3,$4,now()) on conflict ("organizationId","userId") do update
+      set role=excluded.role,suspended=false returning id`, [randomUUID(), primary, userId, demoMember.role]);
+    await pool.query(`insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata)
+      values($1,$2,$3,'team.member_updated',$4::jsonb)`, [primary, ownerId, result.rows[0].id,
+      JSON.stringify({ role: demoMember.role, seeded: true })]);
+    console.log(`Prepared ${demoMember.role} demo account ${demoMember.email}`);
+  }
+} finally {
+  await pool.end();
 }

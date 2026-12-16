@@ -197,6 +197,20 @@
       "when": 1797391504853,
       "tag": "0027_audit_retention_index",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797415308055,
+      "tag": "0028_organization_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797415463473,
+      "tag": "0029_organization_preferences_defaults",
+      "breakpoints": true
     }
   ]
 }

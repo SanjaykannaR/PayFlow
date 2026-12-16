@@ -5,9 +5,9 @@ import { setTimeout } from "node:timers/promises";
 
 export const approvalOrigin = new URL(process.env.BETTER_AUTH_URL ?? "http://127.0.0.1:3001").origin;
 
-export async function approvalApi(path, status, { body, cookie, key, origin = approvalOrigin } = {}) {
+export async function approvalApi(path, status, { body, cookie, key, origin = approvalOrigin, method } = {}) {
   const response = await fetch(new URL(path, approvalOrigin), {
-    method: body === undefined ? "GET" : "POST",
+    method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(key ? { "Idempotency-Key": key } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),

@@ -22,6 +22,7 @@ import { TeamModule } from "./modules/identity/team.module.js";
 import { permissionContext, routeCapability } from "./modules/identity/permission-context.js";
 import { auditContext } from "./modules/identity/request-context.js";
 import { AuditModule } from "./modules/audit/audit.module.js";
+import { SettingsModule } from "./modules/settings/settings.module.js";
 
 const identity = createIdentity();
 const { auth, pool } = identity;
@@ -29,7 +30,7 @@ const { auth, pool } = identity;
 @Module({
   imports: [CustomersModule.register(identity), InvoicesModule.register(identity), PaymentsModule.register(identity), ReconciliationModule.register(identity),
     DisputesModule.register(identity), AnalyticsModule.register(identity), CollectionsModule.register(identity), RiskModule.register(identity),
-    ApprovalModule.register(identity), ActionModule.register(identity), WorkflowModule.register(identity), CashModule.register(identity), TeamModule.register(identity), AuditModule.register(identity)],
+    ApprovalModule.register(identity), ActionModule.register(identity), WorkflowModule.register(identity), CashModule.register(identity), TeamModule.register(identity), AuditModule.register(identity), SettingsModule.register(identity)],
   controllers: [HealthController],
   providers: [{
     provide: "IDENTITY_DATABASE_LIFECYCLE",

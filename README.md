@@ -4,7 +4,7 @@
 
 PayFlow AI is a multi-tenant B2B SaaS project for the **GeeksforGeeks × Codex contest**. It is designed for Indian micro, small, and medium enterprises (MSMEs) that need to track what customers owe, decide which invoices need follow-up, and estimate when payments will arrive.
 
-**Project status** Identity, Customer 360, enterprise invoicing, Payments, Bank Reconciliation, the receivables dashboard, Cash Flow Intelligence, Risk Intelligence, Payment Dispute Management, AI Collection, Workflow Automation, the Approval Center, and the Action Center are implemented. See the [workspace checklist](docs/architecture/workspace-expansion.md) for the remaining modules.
+**Project status** The contest prototype has dedicated workspaces for Overview, Customers, Invoices, Payments, Reconciliation, Risk Intelligence, AI Collection, Approvals, Action Center, Workflows, Cash Flow, Disputes, Reports, Team Management, Audit Logs, and Settings. Settings has a documented partial scope. See the [submission readiness report](docs/contest/readiness-report.md) and [workspace checklist](docs/architecture/workspace-expansion.md) for verified coverage and remaining work. Production readiness has not been established.
 
 ## What PayFlow AI is designed to do
 
@@ -34,12 +34,12 @@ The first release focuses on INR invoices, manual payment recording, and email r
 
 | Layer | Technology and responsibility |
 | --- | --- |
-| Frontend | Next.js, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, and Recharts for the workspace, forms, and analytics. |
+| Frontend | Next.js, TypeScript, Tailwind CSS, accessible React components, custom charts, and server-rendered organization workspaces. |
 | API | NestJS modular monolith with Better Auth for sessions and organization-level role-based access control. The API owns business rules and exposes versioned, organization-scoped endpoints. |
 | Database | PostgreSQL and Drizzle ORM for memberships, customers, invoices, payment allocations, disputes, reminders, and audit events. |
 | Worker | PostgreSQL persists workflow executions and scheduled drafts. Redis and BullMQ coordinate approved email delivery and its retries. |
-| AI service | Python, FastAPI, CrewAI, MCP, and the OpenAI API. The service accesses narrowly scoped read tools and returns drafts to the backend. |
-| Infrastructure and tests | Docker for local services, GitHub Actions for CI, and Jest, Vitest, Python tests, and Playwright for verification. |
+| AI service | Python, FastAPI, CrewAI, MCP, and the configured Groq OpenAI-compatible API. The service accesses narrowly scoped tools and returns proposals to the backend. |
+| Infrastructure and tests | Docker for local services, GitHub Actions for CI, Node.js `node:test`, Python `unittest`, and opt-in Playwright browser tests. |
 
 The API and worker run as separate processes from the same NestJS codebase. A separately deployed Python service handles AI drafting. The monorepo uses pnpm workspaces for TypeScript and uv for Python.
 
@@ -62,9 +62,9 @@ The directory scaffold reserves these locations for implementation. GitHub displ
 | `services/ai` | FastAPI service, CrewAI workflows, MCP integration, and Python tests |
 | `packages/db` | Drizzle schema, migrations, and synthetic seed data |
 | `packages/api-client` | TypeScript client generated from the OpenAPI contract |
-| `infra/docker` | Dockerfiles and local Compose configuration |
+| `compose.yaml` | Local PostgreSQL, Redis, and Mailpit services |
 | `.github/workflows` | CI and deployment workflows |
-| `tests/e2e` | Playwright browser tests |
+| `tests/e2e` | Reserved directory. Opt-in Playwright tests currently live in backend test files. |
 | `docs` | Project checklist, architecture decisions, and runbooks |
 
 ## Local development
@@ -105,6 +105,10 @@ The [workspace module checklist](docs/architecture/workspace-expansion.md#module
 The [Overview dashboard contract](docs/architecture/financial-intelligence.md#overview-dashboard-contract) defines KPI calculations, drill-downs, CSV export, and financial insights.
 The [Customer 360 contract](docs/architecture/customers.md#customer-360) covers customer lifecycle, CSV exchange, contacts, promises, and profile metrics.
 
+For the full component, tenant boundary, database relationship, and route map, see the [system architecture map](docs/architecture/system-map.md). The [AI agent assessment](docs/architecture/ai-agent-architecture.md) lists applied and deferred controls. The [deployment readiness guide](docs/runbooks/deployment-readiness.md) describes what CI verifies and what remains for deployment.
+
 Reports and analytics are available at /workspace/reports. See [the reporting contract](docs/architecture/reports-contract.md) for formulas, filters, saved configurations, daily internal generation and test commands. Run pnpm db:migrate to apply reporting indexes. Set PAYFLOW_REPORT_WORKER=0 to disable the internal daily report poller.
 
 Team Management is available at /workspace/team-management. Organization activity and audit export are available at /workspace/audit-logs. See [the Team Management contract](docs/architecture/team-management.md) and [the audit log contract](docs/architecture/audit-logs.md) for permissions, event fields, redaction, retention, API filters and verification. Audit retention defaults to 2,555 days and can be disabled with PAYFLOW_AUDIT_RETENTION_DAYS=0 or configured from 30 to 36,500 days.
+
+Settings is available at `/workspace/settings`; its active controls and unavailable sections are described in the [Settings contract](docs/architecture/settings.md). To reset the isolated synthetic contest demo, follow the [five-minute demo guide](docs/contest/demo-script.md). The reset script requires an explicit confirmation value and targets a separate Compose project.

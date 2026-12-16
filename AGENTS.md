@@ -8,12 +8,12 @@ PayFlow AI is an industry-grade, multi-tenant B2B SaaS application for the Geeks
 
 ## Technology stack
 
-- Frontend — Next.js, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, and Recharts.
+- Frontend — Next.js, TypeScript, Tailwind CSS, accessible React components, and server-rendered financial workspaces.
 - Backend — NestJS, PostgreSQL, Drizzle ORM, Redis, and BullMQ.
 - Authentication — Better Auth with organization-level role-based access control (RBAC).
-- AI service — Python, FastAPI, CrewAI, MCP, and the OpenAI API.
+- AI service — Python, FastAPI, CrewAI, MCP, and the Groq OpenAI-compatible API.
 - Infrastructure — Docker and GitHub Actions.
-- Testing — Jest, Vitest, and Playwright.
+- Testing — Node.js built-in test runner, Python `unittest`, and Playwright. Jest and Vitest are not configured in this repository.
 
 ## Product requirements
 
@@ -85,3 +85,10 @@ Implement one milestone at a time. Write meaningful unit and integration tests f
 - Deliver the requested workflow through its normal UI, API, and persistence paths. Cover critical behavior with unit, integration, and end-to-end tests. Include authorization, tenant isolation, and transactional failure or retry cases where applicable.
 - Run the repository's configured lint, type-check, test, and production build commands after implementation. Record failures, unavailable checks, and skipped tests. Update the README and technical docs when setup, contracts, or user workflows change.
 - Update the [module checklist](docs/architecture/workspace-expansion.md#module-checklist) after each milestone. Record what works, what remains, and what was verified. Use [the release checklist](docs/todos.md) for staging and release verification.
+
+## Contest audit and demonstration
+
+- Keep the actual repository toolchain documented. Backend integration tests use Node.js `node:test`, AI service tests use Python `unittest`, and opt-in browser tests use Playwright. Do not report Jest, Vitest, a linter, or Python static typing as configured unless a corresponding package command is added.
+- Use synthetic-only accounts and content in the contest demo. `scripts/reset-demo.ps1` requires the explicit `PAYFLOW_DEMO_RESET_CONFIRM=reset-payflow-demo` guard and targets the isolated `payflow-demo` Compose project.
+- Treat the submission readiness report as a snapshot of verified evidence. Do not describe this prototype as production-ready without a deployed environment, operational monitoring, backup/restore evidence, abuse controls, and live-provider validation.
+- Keep the component and database map in [system-map.md](docs/architecture/system-map.md), the AI review in [ai-agent-architecture.md](docs/architecture/ai-agent-architecture.md), and the time-boxed demo in [demo-script.md](docs/contest/demo-script.md) current when modules change.

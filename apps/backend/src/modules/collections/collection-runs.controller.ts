@@ -46,7 +46,7 @@ export class CollectionRunsController {
     @Headers("idempotency-key") key: unknown, @Body() raw: unknown) {
     const { invoiceId, language } = object(raw, ["invoiceId", "language"]);
     return this.collections.submit(request.headers, orgId, identifier(invoiceId, "invoiceId"),
-      identifier(key, "Idempotency-Key"), language === undefined ? "en" : reminderLanguage(language));
+      identifier(key, "Idempotency-Key"), language === undefined ? undefined : reminderLanguage(language));
   }
 
   @Get(":runId")

@@ -78,6 +78,7 @@ jobs:
           pnpm --filter @payflow/backend test:identity
           pnpm --filter @payflow/backend test:team
           pnpm --filter @payflow/backend test:audit
+          pnpm --filter @payflow/backend test:settings
           pnpm --filter @payflow/backend test:customers
           pnpm --filter @payflow/backend test:receivables
           pnpm --filter @payflow/backend test:reconciliation

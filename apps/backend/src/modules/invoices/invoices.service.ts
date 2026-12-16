@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { activeDisputeStatusSql, and, asc, desc, eq, gt, sql } from "@payflow/db/queries";
 import { customers, disputes, invoiceCredits, invoiceDocuments, invoiceItems, invoiceNumberSequences, invoices, type activeDisputeStatuses,
-  organizations } from "@payflow/db/schema";
+  organizations, organizationPreferences } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { recordEvent } from "../receivables/audit.js";
 import { page } from "../receivables/input.js";
@@ -129,7 +129,9 @@ export async function saveDraft(tx: Transaction, org: string, actor: string, dra
     throw new ConflictException("Invoice number already exists");
   }
   if (!number) do { number = await nextNumber(tx, org, "invoice"); } while (await numberExists(tx, org, number));
-  const terms = paymentTermsDays ?? customer.paymentTermsDays;
+  const [organizationSettings] = await tx.select({preferences:organizationPreferences.preferences}).from(organizationPreferences)
+    .where(eq(organizationPreferences.organizationId,org));
+  const terms = paymentTermsDays ?? customer.paymentTermsDays ?? organizationSettings?.preferences.defaultPaymentTermsDays ?? null;
   const effectiveOn = options.effectiveOn ?? new Date().toISOString().slice(0, 10);
   if (!dueDate && terms === null) throw new ConflictException("Enter a due date or payment terms");
   const values = { ...amounts, number, dueDate: dueDate ?? datePlusDays(effectiveOn, terms ?? 0), paymentTermsDays: terms,

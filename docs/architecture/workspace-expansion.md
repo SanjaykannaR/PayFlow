@@ -24,7 +24,7 @@ The new routes require an authenticated user with a selected organization member
 | 3. AI and automation | Implemented | Risk Intelligence, AI Collection, Workflow Automation, the Approval Center, and the Action Center are available. |
 | 4. Financial intelligence | Implemented | Cash Flow Intelligence, Disputes, and the Reports workspace are available. |
 | 5. Administration | Implemented | Team Management and Audit Logs use organization roles and backend authorization. Settings remains a separate workspace item. |
-| 6. Quality assurance | Pending | Extend integration, tenant isolation, responsive, and performance coverage as each module ships. |
+| 6. Quality assurance | Partially implemented | Organization and module integration suites, opt-in Playwright workflows, migration replay, workspace type checks and production builds run in CI and were exercised locally against an isolated database during the contest audit. | Python tests were not run on the audit machine, no standalone E2E directory or configured lint/type-test stack exists, and production-volume/performance/deployment checks remain open. |
 
 ### Module checklist
 
@@ -47,7 +47,7 @@ Completed covers the current scope. Partially implemented means some requested f
 | Reports | Completed | Twelve reports using organization records, closing and period metrics, previous-period comparisons, customer/status/risk filters, record links, pagination, CSV/PDF exports, print layouts, saved configurations and daily internal generation. | Historical cash forecasts require saved snapshots. Export limit is 10,000 rows. |
 | Team Management | Completed | Six organization roles, centralized capability matrix, member dashboard, invitations, role assignment, suspension and reactivation, revocation, safe last-owner handling, organization switching, tenant checks and audit entries. | Native organization-setting endpoints remain governed by the existing Better Auth plugin. |
 | Audit Logs | Completed | Central redacted event service, append-only records with configured retention, tenant and role-scoped activity dashboard, actor/category/status/resource/date filters, event details, financial-change feed, CSV export, and authentication, Team, financial, AI, approval, workflow, reconciliation and dispute activity. | Failed transactions that roll back cannot persist their failure event in the same transaction. Add a separate failure writer for any operation whose failure must be durably recorded. |
-| Settings | Pending | Navigation route and existing organization controls in the profile menu. | Organization profile, payment terms, notification and collection policies, email and AI configuration, security preferences, and integrations. |
+| Settings | Partially implemented | Tenant-scoped organization profile, invoice payment terms, collection language, AI collection enable control, existing risk thresholds, integration status and SMTP/AI connectivity tests, audit entries. | Personal profile/authentication management, notification delivery preferences, provider credentials/model/token configuration, gateway/storage integrations, automated backup controls and data-deletion workflows. Unsupported integrations are marked unavailable. |
 
 ### Phase 1 verification
 

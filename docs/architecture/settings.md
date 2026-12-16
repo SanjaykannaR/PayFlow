@@ -1,0 +1,11 @@
+# Organization Settings
+
+`GET /api/v1/orgs/{orgId}/settings` returns the authenticated organization's saved profile, preferences, risk thresholds, integration status and environment-managed retention information. `PUT /profile` validates and saves organization identity/contact fields to the existing organization record. `PUT /preferences` saves invoice payment terms, collection language and the AI collection enable switch. `POST /test/{smtp|ai}` performs a bounded connectivity test and records an audit event. Every mutation requires the organization `settings` capability and is tenant-scoped.
+
+The invoice payment-terms default is used only when both the new invoice and its customer omit terms. Collection language is used when a collection run does not specify a language. Disabling AI collection is checked server-side in the collection execution service. Human approval for external communications remains mandatory and cannot be disabled in settings.
+
+Risk thresholds remain in the Risk Intelligence settings API and retain their existing revision/reassessment behavior. Risk factor weights are fixed by the deployed versioned rule set and are not configurable. SMTP and AI credentials remain deployment environment values. Settings reads expose configuration presence and status only. SMTP tests use `verify`, and AI tests use the existing `COLLECTIONS_AI_URL` service URL, defaulting to the local service endpoint. Payment gateway and document-storage integrations do not exist yet and are explicitly labeled unavailable.
+
+Personal authentication/session controls are managed by the existing Better Auth account flows. Notification preferences, workflow scheduling, arbitrary model/token configuration, backups, and account/session revocation are not configurable in this settings page because the corresponding per-user or service operations are not implemented. Audit retention is read from `PAYFLOW_AUDIT_RETENTION_DAYS`. Currency is fixed to INR. GST treatment stays on each invoice because defaults must be derived with the customer's place-of-supply context.
+
+The organization preference JSON is validated at the API boundary and persisted with the organization ID, updating actor and timestamp. Profile and preference changes and connection test outcomes are audited. Integration URLs, passwords and credential values are never returned to clients.

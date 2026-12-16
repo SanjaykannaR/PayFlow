@@ -1,0 +1,1 @@
+ALTER TABLE "payflow"."organization_preferences" ALTER COLUMN "preferences" SET DEFAULT '{"defaultPaymentTermsDays":30,"collectionLanguage":"en","aiEnabled":true,"requireApproval":true}'::jsonb;
