@@ -4,6 +4,9 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
+- **16 December 2026 checkpoint:** Commit `fdbb902` is on `main`. The Settings module, contest audit documentation, synthetic role accounts, guarded demo reset script, and audit fixes are committed. `pnpm build`, `pnpm typecheck`, migrations, and the Settings API integration test passed locally. Hosted CI for `fdbb902` has not yet run. See the [contest readiness report](contest/readiness-report.md) for the full audit evidence and blockers.
+- Production deployment, persistent staging, application-wide rate limits, AI spend limits, live banking/payment integrations, and Python 3.12 local verification remain open. Do not mark production readiness complete.
+
 - The 9 December 2026 working-tree review found 12 of 16 workspace modules implemented, three partially implemented, and one pending. The [workspace inventory](#workspace-expansion) includes local changes through Disputes. This review checked source, routes, migrations, and test coverage. The test results below belong to their recorded checkpoints.
 - The 6 December 2026 checkpoint on `sanjay` builds on `aba8292` (Expand PayFlow workspace and receivables management). It includes Payments, Bank Reconciliation, Risk Intelligence, AI Collection, the Approval Center, and the Action Center. Apply migrations `0014` through `0019_action_center.sql` when upgrading from the previous workspace checkpoint.
 - The checkpoint passed 43 Node tests, including the Chromium workflows, and two Action Center Python tests. PostgreSQL migration and replay, TypeScript checks, the Next.js Webpack production build, and worker smoke tests also passed. Windows Application Control blocked four existing Python suites during import.
@@ -21,7 +24,7 @@ PayFlow AI helps Indian MSMEs manage receivables from invoice issuance and parti
 | --- | --- |
 | Frontend | `apps/frontend` uses Next.js App Router, React, TypeScript, Tailwind CSS, CSS modules, and Lucide. Workspace views load organization-scoped API data. shadcn/ui, TanStack Query, and Recharts remain part of the proposed stack. |
 | API and jobs | `apps/backend` is the NestJS modular monolith. Better Auth handles sessions, organization memberships, roles, and invitations. Business APIs live under `/api/v1/orgs/:orgId`, with OpenAPI at `/api/v1/docs-json`. NestJS runs recurring invoice, risk assessment, collection, approval, Action Center, and workflow workers. BullMQ coordinates email delivery. |
-| Data | `packages/db` holds the PostgreSQL/Drizzle schema and migrations through `0022_dispute_management.sql`. Tenant-owned queries and relationships carry organization scope. Money uses integer INR paise. Workflow events and receivables refresh signals commit with the financial operations that produce them. |
+| Data | `packages/db` holds the PostgreSQL/Drizzle schema and migrations through `0029_organization_preferences_defaults.sql`. Tenant-owned queries and relationships carry organization scope. Money uses integer INR paise. Workflow events and receivables refresh signals commit with the financial operations that produce them. |
 | AI | `services/ai` serves FastAPI with CrewAI and scoped MCP tools for collections. The implemented provider is Groq. The service also generates optional aggregate Overview commentary and suggests fields from invoice PDFs and images. Reviewed intake creates drafts through NestJS. Reminder delivery requires human approval of the exact recipient and revision, followed by execution-time eligibility and permission checks. |
 | Infrastructure and tests | Local Compose runs PostgreSQL, Redis, and Mailpit. TypeScript uses pnpm workspaces and Python uses uv. GitHub Actions defines baseline checks and an opt-in live Groq demo. Current suites use Node's test runner, Python `unittest`, and Playwright inside backend tests. |
 
@@ -48,10 +51,10 @@ Four navigation entries still use the shared placeholder page. Existing capabili
 
 | Module | Status | Available today | Remaining work |
 | --- | --- | --- | --- |
-| Reports | Partial | Overview provides aging, date-filtered analytics, and CSV export. | Build the reporting workspace with customer filters, collection performance, payment behavior, and CSV/PDF reports. |
-| Team Management | Partial | Better Auth manages memberships and roles. Managers can invite members from the profile menu. | Add the member directory, role changes, and member status controls. |
-| Audit Logs | Partial | Financial changes, approvals, and AI activity have persisted history accessible in individual workflows. | Add organization-wide audit browsing, search, and filtering. |
-| Settings | Pending | The profile menu provides basic organization controls. | Build the settings workspace for organization preferences, security, and integrations. |
+| Reports | Implemented with limits | Twelve report views, filters, comparisons, CSV/PDF export, pagination, role checks, and local verification. | Hosted CI for this checkpoint and representative production-volume performance testing remain open. |
+| Team Management | Implemented with limits | Organization-scoped team dashboard, member/invitation workflows, role checks, and audit history. | Hosted CI for this checkpoint and deployment verification remain open. |
+| Audit Logs | Implemented with limits | Tenant-scoped searchable audit workspace, event detail, filters, export, and write-restricted API. | Durable logging of failed transactions and hosted CI remain open. |
+| Settings | Implemented with limits | Organization profile/preferences, validation, service effects, integration status, permissions, and audit events. Local Settings integration test passed. | Several controls are intentionally unavailable. See [Settings scope](architecture/settings.md) and the [readiness report](contest/readiness-report.md). |
 
 See the contracts for [Customer 360](architecture/customers.md#customer-360), [enterprise invoices](architecture/receivables.md#enterprise-invoice-contract), [Payments](architecture/payments.md), [Reconciliation](architecture/reconciliation.md), [Risk Intelligence](architecture/risk-intelligence.md), [Overview](architecture/financial-intelligence.md#overview-dashboard-contract), [AI Collection](architecture/collection-workspace.md), the [Approval Center](architecture/approval-center.md), and the [Action Center](architecture/action-center.md).
 
@@ -206,5 +209,15 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Verify twelve reports, tenant permissions, ledger reconciliation, reversal handling and partial disputes locally.
 - [x] Verify report pagination, internal scheduling concurrency and role revocation.
 - [x] Inspect mobile and desktop reports and PDF export pages.
-- [ ] Run the updated reporting CI job in the hosted release stack.
+- [ ] Run the updated reporting and workspace CI job in the hosted release stack for `fdbb902`.
 - [ ] Verify representative production volumes and tune export limits from measured latency.
+
+### Contest audit and Settings checkpoint
+
+- [x] Review all 16 requested workspaces for routes, backend connectivity, financial workflows, tenant permissions, and user-facing states.
+- [x] Run TypeScript build and typecheck, migration/replay checks, and the configured backend integration and browser suites locally against an isolated audit database.
+- [x] Add synthetic role accounts and a guarded repeatable demo reset script.
+- [x] Document the architecture, AI boundaries, API/data map, deployment blockers, contest demo, and audit findings.
+- [x] Build and verify the organization Settings workspace with a passing local Settings API integration test.
+- [ ] Run hosted CI for `fdbb902` and complete Python 3.12 test verification.
+- [ ] Select and verify a production-like staging deployment, including backups, monitoring, email, and recovery.
