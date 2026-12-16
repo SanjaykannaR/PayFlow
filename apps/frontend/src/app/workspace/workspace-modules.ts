@@ -3,12 +3,13 @@ import {
   LayoutDashboard, ListChecks, Scale, Settings, ShieldAlert, Users, UsersRound, Wallet, Workflow,
   type LucideIcon,
 } from "lucide-react";
+import type {Capability} from "@payflow/db/permissions";
 
 export type WorkspaceModule = {
   slug: string;
   label: string;
   icon: LucideIcon;
-  access?: "manager";
+  access?: Capability;
   badge?: "actionCenter" | "approvals";
   placement?: "footer";
   description?: string;
@@ -27,10 +28,10 @@ export const workspaceGroups: { label: string; modules: WorkspaceModule[] }[] = 
     { slug: "reconciliation", label: "Reconciliation", icon: ArrowLeftRight },
   ] },
   { label: "AI & Automation", modules: [
-    { slug: "ai-collection", label: "AI Collection", icon: Bot, access: "manager" },
+    { slug: "ai-collection", label: "AI Collection", icon: Bot, access: "agents" },
     { slug: "risk-intelligence", label: "Risk Intelligence", icon: ShieldAlert },
-    { slug: "workflows", label: "Workflows", icon: Workflow, access: "manager" },
-    { slug: "approvals", label: "Approvals", icon: ListChecks, badge: "approvals", access: "manager" },
+    { slug: "workflows", label: "Workflows", icon: Workflow, access: "workflows" },
+    { slug: "approvals", label: "Approvals", icon: ListChecks, badge: "approvals", access: "approvals" },
   ] },
   { label: "Financial Intelligence", modules: [
     { slug: "cash-flow", label: "Cash Flow", icon: ChartNoAxesCombined },
@@ -38,12 +39,9 @@ export const workspaceGroups: { label: string; modules: WorkspaceModule[] }[] = 
     { slug: "reports", label: "Reports", icon: ChartPie },
   ] },
   { label: "Administration", modules: [
-    { slug: "team-management", label: "Team Management", icon: UsersRound, access: "manager",
-      description: "Member status and role management screens are under development. You can invite members from your profile menu." },
-    { slug: "audit-logs", label: "Audit Logs", icon: History, access: "manager",
-      description: "Organization-wide audit filters and search are under development.",
-      existingPage: { href: "/workspace/invoices", label: "View collection activity on invoices" } },
-    { slug: "settings", label: "Settings", icon: Settings, access: "manager", placement: "footer",
+    { slug: "team-management", label: "Team Management", icon: UsersRound, access: "team" },
+    { slug: "audit-logs", label: "Audit Logs", icon: History, access: "audit" },
+    { slug: "settings", label: "Settings", icon: Settings, access: "settings", placement: "footer",
       description: "Organization preferences and integration settings are under development." },
   ] },
 ];

@@ -11,7 +11,7 @@ type Metrics = { active: number; disputedPaise: string; highPriority: number; aw
 const options = (values: Record<string, string>) => Object.entries(values).map(([key, name]) => <option key={key} value={key}>{name}</option>);
 
 export default async function DisputesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("invoices"), searchParams]);
   if (!activeId) return <section className={styles.page}><h1 className="workspace-title">Disputes</h1>
     <p>Select an organization to review payment disputes.</p></section>;
   const endpoint = apiPath(activeId);

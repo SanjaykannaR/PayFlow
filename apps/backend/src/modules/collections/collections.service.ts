@@ -156,7 +156,7 @@ export class CollectionsService {
         sql`${collectionRuns.finishedAt} is null and ${collectionRuns.expiresAt} > clock_timestamp()`,
       )).for("update");
       if (!run) throw new UnauthorizedException("Invalid run capability");
-      await requireMembership(tx, run.organizationId, run.actorId, "write");
+      await requireMembership(tx, run.organizationId, run.actorId, "write", false, "agents");
       return operation(tx, run);
     });
   }

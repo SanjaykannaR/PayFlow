@@ -107,7 +107,7 @@ function Items({ tab, items, prefix, today, selected }: { tab: Tab; items: unkno
 }
 
 export default async function CollectionPage({ searchParams }: { searchParams: Promise<{ tab?: string; page?: string; draft?: string; run?: string }> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("agents"), searchParams]);
   const selectedTab = typeof search.tab === "string" && Object.hasOwn(tabs, search.tab) ? search.tab as Tab : "queue";
   const page = typeof search.page === "string" && /^[1-9][0-9]{0,3}$/.test(search.page) ? search.page : "1";
   const selected = typeof search.draft === "string" && /^[0-9a-f-]{36}$/i.test(search.draft) ? search.draft : undefined;

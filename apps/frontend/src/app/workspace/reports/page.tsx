@@ -8,10 +8,12 @@ import styles from "./reports.module.css";
 type Search = Record<string, string | string[] | undefined>;
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;
-  const { activeId, canManage } = await workspaceAccess();
+  const { activeId, canManage } = await workspaceAccess("reports");
+  const canReadActivity = (await workspaceAccess("agents")).canManage;
+  const canReadWorkflows = (await workspaceAccess("workflows")).canManage;
   if (!activeId) return <p>Select an organization to view reports.</p>;
   const kind = typeof search.kind === "string" && Object.hasOwn(reportTitles,search.kind) ? search.kind as keyof typeof reportTitles : "aging";
-  if (!canManage && ["activity","workflows"].includes(kind)) return <p>Owner or admin access is required for this report.</p>;
+  if ((kind === "activity" && !canReadActivity) || (kind === "workflows" && !canReadWorkflows)) return <p>Operational report permission is required.</p>;
   const query = new URLSearchParams();
   for (const key of ["from","to","customer","status","risk","page"]) if (typeof search[key] === "string" && search[key]) query.set(key, search[key]);
   const endpoint = "/api/v1/orgs/"+activeId+"/reports";
@@ -48,7 +50,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         <a className="primary" href={"/workspace/reports/export?"+exportQuery+"&format=pdf"}>PDF report</a></>}
         <PrintReport /></div></div>
     <form className={"surface "+styles.card+" "+styles.filters+" "+styles.noprint}>
-      <label>Report<select name="kind" defaultValue={kind}>{Object.entries(reportTitles).filter(([key])=>canManage || !["activity","workflows"].includes(key))
+      <label>Report<select name="kind" defaultValue={kind}>{Object.entries(reportTitles).filter(([key])=>key==="activity"?canReadActivity:key==="workflows"?canReadWorkflows:true)
         .map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>
       <label>From<input type="date" name="from" required defaultValue={report.period.from} /></label>
       <label>Through<input type="date" name="to" required defaultValue={report.period.to} /></label>

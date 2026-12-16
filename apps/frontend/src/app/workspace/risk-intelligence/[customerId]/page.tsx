@@ -38,7 +38,7 @@ function ActionsList({ actions }: { actions: Advice[] }) {
 export default async function RiskDetailPage({ params, searchParams }: {
   params: Promise<{ customerId: string }>; searchParams: Promise<{ before?: string; invoice?: string; assessment?: string }>;
 }) {
-  const [{ activeId, canManage }, { customerId }, search] = await Promise.all([workspaceAccess(), params, searchParams]);
+  const [{ activeId, canManage }, { customerId }, search] = await Promise.all([workspaceAccess("settings"), params, searchParams]);
   if (!activeId) redirect(riskPath);
   if (!/^[0-9a-f-]{36}$/i.test(customerId)) notFound();
   const endpoint = "/api/v1/orgs/" + activeId + "/risk/customers/" + customerId;

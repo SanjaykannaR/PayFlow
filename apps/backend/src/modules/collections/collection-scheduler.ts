@@ -102,7 +102,7 @@ export class CollectionScheduler implements OnModuleInit, OnModuleDestroy {
       return null;
     }
 
-    try { await requireMembership(tx, org, follow.actorId, "write"); }
+    try { await requireMembership(tx, org, follow.actorId, "write", false, "agents"); }
     catch (error) {
       if (!(error instanceof ForbiddenException)) throw error;
       await this.state(tx, follow, "review", "actor_role_changed");

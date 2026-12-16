@@ -106,3 +106,5 @@ The [Overview dashboard contract](docs/architecture/financial-intelligence.md#ov
 The [Customer 360 contract](docs/architecture/customers.md#customer-360) covers customer lifecycle, CSV exchange, contacts, promises, and profile metrics.
 
 Reports and analytics are available at /workspace/reports. See [the reporting contract](docs/architecture/reports-contract.md) for formulas, filters, saved configurations, daily internal generation and test commands. Run pnpm db:migrate to apply reporting indexes. Set PAYFLOW_REPORT_WORKER=0 to disable the internal daily report poller.
+
+Team Management is available at /workspace/team-management. Organization activity and audit export are available at /workspace/audit-logs. See [the Team Management contract](docs/architecture/team-management.md) and [the audit log contract](docs/architecture/audit-logs.md) for permissions, event fields, redaction, retention, API filters and verification. Audit retention defaults to 2,555 days and can be disabled with PAYFLOW_AUDIT_RETENTION_DAYS=0 or configured from 30 to 36,500 days.

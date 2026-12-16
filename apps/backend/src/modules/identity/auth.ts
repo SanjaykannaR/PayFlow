@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins";
+import { ownerAc, adminAc, memberAc } from "better-auth/plugins/organization/access";
+import { roles } from "@payflow/db/permissions";
 import { Pool } from "pg";
 import { createIdentityMailer } from "./mail.js";
 
@@ -39,6 +41,18 @@ export function createIdentity() {
     secret: BETTER_AUTH_SECRET,
     database: pool,
     emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    databaseHooks: {
+      session: {
+        create: { after: async (session) => {
+          const {rows:memberships}=await pool.query('select "organizationId" from payflow.member where "userId"=$1 and suspended=false',[session.userId]);
+          for(const membership of memberships) await pool.query("insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata) values($1,$2,$1,'auth.session_started','{}'::jsonb)",[membership.organizationId,session.userId]);
+        } },
+        delete: { after: async (session) => {
+          const {rows:memberships}=await pool.query('select "organizationId" from payflow.member where "userId"=$1 and suspended=false',[session.userId]);
+          for(const membership of memberships) await pool.query("insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata) values($1,$2,$1,'auth.session_ended','{}'::jsonb)",[membership.organizationId,session.userId]);
+        } },
+      },
+    },
     emailVerification: {
       sendOnSignUp: true,
       async sendVerificationEmail({ user, url }) {
@@ -50,6 +64,8 @@ export function createIdentity() {
     },
     advanced: { cookiePrefix: "payflow", database: { generateId: () => randomUUID() } },
     plugins: [organization({
+      roles: { owner: ownerAc, admin: adminAc, member: memberAc, finance_manager: memberAc,
+        accountant: memberAc, collection_executive: memberAc, viewer: memberAc },
       disableOrganizationDeletion: true,
       requireEmailVerificationOnInvitation: true,
       invitationExpiresIn: 48 * 60 * 60,
@@ -62,8 +78,40 @@ export function createIdentity() {
         organization: { modelName: "organizations", fields: { createdAt: "created_at" } },
       },
       organizationHooks: {
+        beforeAcceptInvitation: async ({ invitation }) => {
+          const {rows:[inviter]}=await pool.query('select role,suspended from payflow.member where "organizationId"=$1 and "userId"=$2',[invitation.organizationId,invitation.inviterId]);
+          if(!inviter || inviter.suspended || !inviter.role.split(",").some((r:string)=>r==="owner"||r==="admin")) {
+            throw new APIError("FORBIDDEN",{message:"Invitation issuer is no longer authorized"});
+          }
+        },
+        beforeCreateInvitation: async ({ invitation }) => {
+          if (![...roles, "member"].includes(invitation.role as "member")) throw new APIError("BAD_REQUEST", { message: "Invalid organization role" });
+          const { rows: [actor] } = await pool.query('select role,suspended from payflow.member where "organizationId"=$1 and "userId"=$2',
+            [invitation.organizationId, invitation.inviterId]);
+          if (!actor || actor.suspended || !actor.role.split(",").some((r: string) => r === "owner" || r === "admin")) {
+            throw new APIError("FORBIDDEN", { message: "Active team administrator required" });
+          }
+          if (invitation.role === "owner" && !actor.role.split(",").includes("owner")) throw new APIError("FORBIDDEN", { message: "Only owners can appoint owners" });
+        },
+        afterCreateInvitation: async ({ invitation }) => {
+          await pool.query("insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata) values($1,$2,$3,'team.invited',$4)",
+            [invitation.organizationId, invitation.inviterId, invitation.id, JSON.stringify({role:invitation.role})]);
+        },
+        afterAcceptInvitation: async ({ invitation, user }) => {
+          await pool.query("insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata) values($1,$2,$3,'team.invitation_accepted',$4)",
+            [invitation.organizationId,user.id,invitation.id,JSON.stringify({role:invitation.role})]);
+        },
+        afterUpdateOrganization: async ({ organization, user }) => {
+          if (!organization) return;
+          await pool.query("insert into payflow.audit_events(organization_id,actor_id,resource_id,action,metadata) values($1,$2,$1,'organization.updated',$3)",
+            [organization.id,user.id,JSON.stringify({name:organization.name,slug:organization.slug})]);
+        },
         beforeCreateOrganization: async ({ organization }) => ({ data: validateOrganization(organization) }),
-        beforeUpdateOrganization: async ({ organization }) => ({ data: validateOrganization(organization) }),
+        beforeUpdateOrganization: async ({ organization, member }) => {
+          const {rows:[membership]}=await pool.query("select suspended from payflow.member where id=$1",[member.id]);
+          if(!membership || membership.suspended) throw new APIError("FORBIDDEN", {message:"Active membership required"});
+          return { data: validateOrganization(organization) };
+        },
       },
     })],
   });

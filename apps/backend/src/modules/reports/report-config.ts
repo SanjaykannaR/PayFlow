@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { and, drizzle, eq, sql } from "@payflow/db/queries";
-import { reportConfigurations } from "@payflow/db/schema";
+import { member, reportConfigurations } from "@payflow/db/schema";
+import { allows } from "@payflow/db/permissions";
 import { TenantAccess, requireMembership, type Identity } from "../identity/tenant-access.js";
 import { pollScheduledJobs } from "../receivables/scheduler.js";
 import { object, requiredText } from "../receivables/input.js";
@@ -26,9 +27,10 @@ export class ReportConfigurations {
     return this.access.within(headers, org, "read", async (tx, actor) => {
       const rows = await tx.select().from(reportConfigurations).where(and(eq(reportConfigurations.organizationId, org),
         eq(reportConfigurations.actorId, actor))).orderBy(reportConfigurations.name).limit(100);
-      let manager = true;
-      try { await requireMembership(tx, org, actor, "write"); } catch { manager = false; }
-      return rows.filter(row => manager || !restricted(kind(row.kind)));
+      const [caller] = await tx.select({role:member.role}).from(member)
+        .where(and(eq(member.organizationId,org),eq(member.userId,actor)));
+      return rows.filter(row => !restricted(kind(row.kind)) ||
+        allows(caller.role, row.kind === "activity" ? "agents" : "workflows"));
     });
   }
   save(headers: Parameters<TenantAccess["within"]>[0], org: string, raw: unknown) {
@@ -40,6 +42,7 @@ export class ReportConfigurations {
     if (parsed.format || parsed.page !== 1) throw new BadRequestException("Save filters without export format or page");
     if (type === "forecast" && (parsed.customer || parsed.status || parsed.risk)) throw new BadRequestException("Cash forecasts require organization-wide filters");
     return this.access.within(headers, org, "write", async (tx, actor) => {
+      await requireMembership(tx,org,actor,"write",false,type === "activity" ? "agents" : type === "workflows" ? "workflows" : "reports");
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${org + ":" + actor + ":reports"},0))`);
       const saved = { from: parsed.period.from, to: parsed.period.to, customer: parsed.customer, status: parsed.status, risk: parsed.risk };
       const existing = await tx.select().from(reportConfigurations).where(and(eq(reportConfigurations.organizationId, org),
@@ -70,7 +73,7 @@ export class ReportConfigurations {
       for (const row of rows) {
         const type = kind(row.kind);
         // Role revocation disables the schedule in the same transaction.
-        try { await requireMembership(tx, row.organizationId, row.actorId, "write"); }
+        try { await requireMembership(tx, row.organizationId, row.actorId, "write",false,type === "activity" ? "agents" : type === "workflows" ? "workflows" : "reports"); }
         catch {
           await tx.update(reportConfigurations).set({ nextAt: null, summary: { error: "Owner or admin role required" } })
             .where(and(eq(reportConfigurations.organizationId, row.organizationId), eq(reportConfigurations.id, row.id)));

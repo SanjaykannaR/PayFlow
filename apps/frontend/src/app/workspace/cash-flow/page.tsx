@@ -90,7 +90,7 @@ async function History({ endpoint, days, after, selected, canManage, report }: {
 }
 
 export default async function CashFlowPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("settings"), searchParams]);
   if (!activeId) return <section className={styles.page}><h1 className="workspace-title">Cash Flow</h1>
     <p>Select an organization to open Cash Flow.</p></section>;
   const endpoint = cashApi(activeId);

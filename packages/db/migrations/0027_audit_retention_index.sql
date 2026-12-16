@@ -1,0 +1,1 @@
+CREATE INDEX "audit_created_at_idx" ON "payflow"."audit_events" USING btree ("created_at");

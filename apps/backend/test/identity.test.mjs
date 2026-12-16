@@ -136,7 +136,7 @@ test("frontend protects the workspace and persists organization selection throug
         const readyModules = { "action-center": /Task queue/, payments: /Payment directory/, reconciliation: /Bank transactions/,
           "risk-intelligence": /Customer risk directory/, "ai-collection": /Collection Queue/, workflows: /Organization workflows/,
           approvals: /Approval Center/, "cash-flow": /Cash projection/, disputes: /Dispute register/,
-          reports: /Reports &amp; analytics/ };
+          reports: /Reports &amp; analytics/, "team-management": /Organization members/ };
         const expected = readyModules[slug] ?? /under development/;
         assert.match(await module.text(), expected);
       }
@@ -246,6 +246,7 @@ test("organization membership limits reads, writes, and invitation acceptance", 
     })).status, 403);
   } finally {
     try {
+      await pool.query("DELETE FROM payflow.audit_events WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug=$1)", [slug]);
       await pool.query("DELETE FROM payflow.organizations WHERE slug = $1", [slug]);
       await pool.query('DELETE FROM payflow."user" WHERE email = ANY($1)', [emails]);
     } finally {

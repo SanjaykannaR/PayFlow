@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { allows } from "@payflow/db/permissions";
 import { ArrowLeft, ChevronRight, FileText, Plus, X } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { authQuery, backendQuery } from "../../auth-server";
@@ -69,7 +70,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const invoicePage: Page<InvoiceSummary> = await list.json();
   const role = await authQuery("organization/get-active-member-role");
   const activeRole: string = role.ok ? (await role.json()).role : "";
-  const editable = activeRole.split(",").some((entry) => entry === "owner" || entry === "admin");
+  const editable = allows(activeRole, "invoices");
+  const canRunAgent = allows(activeRole, "agents");
+  const canApprove = allows(activeRole, "approvals");
   const invoice = selection.invoice ? await read<Invoice>(`${prefix}/invoices/${selection.invoice}`) : null;
   const showDetail = Boolean(invoice || (editable && selection.new));
   const today = new Date().toISOString().slice(0, 10);
@@ -81,9 +84,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     invoice?.issuedAt ? read<Page<Dispute>>(`${prefix}/disputes?invoiceId=${invoice.id}${selection.disputesAfter ? `&after=${selection.disputesAfter}` : ""}`) : null,
     invoice && selection.dispute
       ? read<Dispute & { invoiceId: string }>(`${prefix}/disputes/${selection.dispute}`) : null,
-    editable && invoice?.issuedAt ? read<Page<ReminderDraft>>(
+    canRunAgent && invoice?.issuedAt ? read<Page<ReminderDraft>>(
       `${prefix}/reminder-drafts?invoiceId=${invoice.id}${selection.remindersAfter ? `&after=${selection.remindersAfter}` : ""}`) : null,
-    editable && invoice?.issuedAt ? read<Page<CollectionRun>>(
+    canRunAgent && invoice?.issuedAt ? read<Page<CollectionRun>>(
       `${prefix}/collection-runs?invoiceId=${invoice.id}${selection.runsAfter ? `&after=${selection.runsAfter}` : ""}`) : null,
     route ? read<Page<InvoiceEvent>>(`${route}/activity${selection.activityAfter ? `?after=${selection.activityAfter}` : ""}`) : null,
     route ? read<{ schedule: Recurrence | null }>(`${route}/recurrence`) : null,
@@ -163,7 +166,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               {collectionsPaused ? "Collections are paused for this customer." : "Resolve the active dispute before sending payment reminders."}</p>
               : invoice.status === "issued" && invoice.balancePaise !== "0" && <GenerateReminder key={`${orgId}:${invoice.id}`} prefix={prefix} invoiceId={invoice.id} />}
             {!reminders.items.length && <p className="text-sm text-muted">No reminder drafts on this page.</p>}
-            {reminders.items.map((draft) => invoice.status === "issued" && invoice.balancePaise !== "0" && !collectionsPaused && !invoice.hasActiveDispute
+            {reminders.items.map((draft) => canApprove && invoice.status === "issued" && invoice.balancePaise !== "0" && !collectionsPaused && !invoice.hasActiveDispute
               ? <ReminderReview key={`${draft.id}:${draft.revision}`} prefix={prefix} draft={draft} />
               : <div className="rounded-xl border border-line p-3 text-sm" key={draft.id}><strong>{draft.subject}</strong>
                 <p className="text-muted">{draft.recipient} · {draft.deliveryStatus ?? draft.status}</p></div>)}

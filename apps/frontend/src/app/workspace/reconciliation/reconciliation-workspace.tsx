@@ -18,7 +18,7 @@ function Metrics({ dashboard }: { dashboard: Dashboard }) {
   </div>)}</dl>;
 }
 
-export function ReconciliationWorkspace({ prefix, canManage, initialSelection }: { prefix: string; canManage: boolean; initialSelection: string }) {
+export function ReconciliationWorkspace({ prefix, canManage, canReverse, initialSelection }: { prefix: string; canManage: boolean; canReverse: boolean; initialSelection: string }) {
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [transactions, setTransactions] = useState<Page<BankRow>>();
   const [selection, select] = useState(initialSelection);
@@ -105,7 +105,7 @@ export function ReconciliationWorkspace({ prefix, canManage, initialSelection }:
       {selection && !detail && !detailError && <p className={`surface ${styles.card}`} role="status">Loading transaction…</p>}
       {detailError && <p role="alert">{detailError}</p>}
       {detail?.id === selection && <MatchReview key={detail.id + ":" + (detail.history[0]?.sequence ?? 0)}
-        bank={detail} endpoint={prefix + "/transactions/" + selection} canManage={canManage} onSelect={review}
+        bank={detail} endpoint={prefix + "/transactions/" + selection} canManage={canManage} canReverse={canReverse} onSelect={review}
         onChange={(updated) => { setDetail((current) => current?.id === updated.id ? updated : current);
           setRefresh((current) => current + 1); }} />}
     </div>

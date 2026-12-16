@@ -156,7 +156,7 @@ export class DeliveryService {
           await requireMembership(tx, organizationId, actor, "write");
         }
         if (center && center.requester !== actorId && center.requester !== approval.actorId) {
-          await requireMembership(tx, organizationId, center.requester, "write");
+          await requireMembership(tx, organizationId, center.requester, "write", false, "agents");
         }
         const { current, customerId } = await approvedPayload(tx, organizationId, approval);
         if (!await withinCommunicationLimit(tx, organizationId, customerId, delivery.id)) {

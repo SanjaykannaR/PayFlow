@@ -13,7 +13,7 @@ Both endpoints use a Better Auth session cookie and an organization UUID. Invali
 
 The Action Center badge shows open and in-progress tasks the viewer can access. The Approvals badge shows the centralized pending approval count. Badges are hidden for zero, when there is no selected organization, and when a count is unavailable. Counts refresh after workflow decisions and organization switches. The visible sidebar checks both counts every 30 seconds.
 
-The new routes require an authenticated user with a selected organization membership. AI Collection, Workflows, Approvals, Team Management, Audit Logs, and Settings also require an owner or admin role. The approval count API enforces the same permissions independently.
+The new routes require an authenticated user with a selected organization membership. Role and capability checks are enforced by the owning backend service. The frontend permission matrix controls visibility and affordances, while organization scoping remains authoritative on the server.
 
 ## Implementation checklist
 
@@ -23,7 +23,7 @@ The new routes require an authenticated user with a selected organization member
 | 2. Receivables expansion | Implemented | Customer 360, enterprise Invoices, Payments, and Bank Reconciliation are available. |
 | 3. AI and automation | Implemented | Risk Intelligence, AI Collection, Workflow Automation, the Approval Center, and the Action Center are available. |
 | 4. Financial intelligence | Implemented | Cash Flow Intelligence, Disputes, and the Reports workspace are available. |
-| 5. Administration | Pending | Build Team Management, Audit Logs, and organization Settings. |
+| 5. Administration | Implemented | Team Management and Audit Logs use organization roles and backend authorization. Settings remains a separate workspace item. |
 | 6. Quality assurance | Pending | Extend integration, tenant isolation, responsive, and performance coverage as each module ships. |
 
 ### Module checklist
@@ -45,8 +45,8 @@ Completed covers the current scope. Partially implemented means some requested f
 | Cash Flow | Completed | Confirmed cash with posted adjustments, planned income and recurring expenses, 7/30/60/90-day three-scenario forecasts, shortage alerts, what-if simulation, snapshots, and advisory AI explanations. | Verify explanations against the deployment AI provider. |
 | Disputes | Completed | Case register, partial disputes, assignments, evidence attachments, notes, communications, approved manual drafts, settlement records, AI briefs, and official MSME escalation links. | Verify the dispute assistant with the deployment AI provider. |
 | Reports | Completed | Twelve reports using organization records, closing and period metrics, previous-period comparisons, customer/status/risk filters, record links, pagination, CSV/PDF exports, print layouts, saved configurations and daily internal generation. | Historical cash forecasts require saved snapshots. Export limit is 10,000 rows. |
-| Team Management | Partially implemented | Better Auth memberships, roles, and invitations from the workspace profile menu. | Dedicated member list, role assignment, and member status controls. |
-| Audit Logs | Partially implemented | Persisted financial and AI audit events and invoice-level collection execution history. | Organization-wide audit search, filters, and views for approvals and workflow activity. |
+| Team Management | Completed | Six organization roles, centralized capability matrix, member dashboard, invitations, role assignment, suspension and reactivation, revocation, safe last-owner handling, organization switching, tenant checks and audit entries. | Native organization-setting endpoints remain governed by the existing Better Auth plugin. |
+| Audit Logs | Completed | Central redacted event service, append-only records with configured retention, tenant and role-scoped activity dashboard, actor/category/status/resource/date filters, event details, financial-change feed, CSV export, and authentication, Team, financial, AI, approval, workflow, reconciliation and dispute activity. | Failed transactions that roll back cannot persist their failure event in the same transaction. Add a separate failure writer for any operation whose failure must be durably recorded. |
 | Settings | Pending | Navigation route and existing organization controls in the profile menu. | Organization profile, payment terms, notification and collection policies, email and AI configuration, security preferences, and integrations. |
 
 ### Phase 1 verification

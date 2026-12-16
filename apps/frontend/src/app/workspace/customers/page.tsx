@@ -10,7 +10,7 @@ import styles from "./customers.module.css";
 type Directory = { items: DirectoryCustomer[]; total: number; page: number; pageSize: number };
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<DirectoryQuery> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("customers"), searchParams]);
   if (!activeId) return <section className={styles.page}><h1 className="workspace-title">Customers</h1>
     <p className={styles.empty}>Select an organization to manage customers.</p></section>;
   const filters = directoryQuery(search);

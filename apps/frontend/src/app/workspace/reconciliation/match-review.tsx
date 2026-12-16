@@ -103,8 +103,8 @@ function ManualMatch({ bank, endpoint, submit, disabled }: { bank: Detail; endpo
   </details>;
 }
 
-export function MatchReview({ bank, endpoint, canManage, onChange, onSelect }: {
-  bank: Detail; endpoint: string; canManage: boolean; onChange: (detail: Detail) => void; onSelect: (id: string) => void;
+export function MatchReview({ bank, endpoint, canManage, canReverse, onChange, onSelect }: {
+  bank: Detail; endpoint: string; canManage: boolean; canReverse: boolean; onChange: (detail: Detail) => void; onSelect: (id: string) => void;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -177,7 +177,7 @@ export function MatchReview({ bank, endpoint, canManage, onChange, onSelect }: {
           <option value="note">Add note</option>
           {bank.status === "unmatched" && <option value="exclude">Exclude transaction</option>}
           {bank.status === "excluded" && <option value="restore">Restore to unmatched</option>}
-          {bank.status === "matched" && <option value="unmatch">Unmatch payment</option>}
+          {bank.status === "matched" && (canReverse || !bank.createdPayment) && <option value="unmatch">Unmatch payment</option>}
         </select></label>
         <label>{noteKind === "note" ? "Note" : "Reason"}<textarea value={note} required maxLength={500} rows={2}
           onChange={(event) => setNote(event.target.value)} /></label>

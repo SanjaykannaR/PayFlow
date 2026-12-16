@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { and, eq, inArray, sql } from "@payflow/db/queries";
 import { approvalRequests, bankImports, bankTransactions, paymentActions, reconciliationEvents } from "@payflow/db/schema";
-import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
+import { requireMembership, TenantAccess, type Transaction } from "../identity/tenant-access.js";
 import { findInvoice } from "../invoices/invoices.service.js";
 import { allocationTotal, allocationsInput, paymentHash, paymentInput } from "../payments/payment-input.js";
 import { changePayment, lockPayment, lockReceiptRecording, recordPayment } from "../payments/payments.service.js";
@@ -225,6 +225,7 @@ export class ReconciliationService {
       const [proposal] = await tx.select({ id: approvalRequests.id }).from(approvalRequests)
         .where(and(eq(approvalRequests.organizationId, org), eq(approvalRequests.creationKey, key)));
       if (action.kind === "confirm" || (action.kind === "unmatch" && (proposal || (await findBank(tx, org, id, true)).createdPayment))) {
+        if (action.kind === "unmatch") await requireMembership(tx, org, actorId, "write", false, "reversals");
         const [prior] = await tx.select({ id: reconciliationEvents.idempotencyKey }).from(reconciliationEvents)
           .where(and(eq(reconciliationEvents.organizationId, org), eq(reconciliationEvents.idempotencyKey, key)));
         if (prior) throw new ConflictException("Idempotency key payload differs");

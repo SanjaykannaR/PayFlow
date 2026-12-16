@@ -2,7 +2,8 @@ import type { IncomingMessage } from "node:http";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { collectionRuns, customerContacts, customerNotes, customers, invoices, member, paymentPromises, reminderApprovals, reminderDrafts } from "@payflow/db/schema";
 import { and, asc, eq, gt, sql } from "@payflow/db/queries";
-import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
+import { requireMembership, TenantAccess, type Transaction } from "../identity/tenant-access.js";
+import { allows } from "@payflow/db/permissions";
 import { recordEvent } from "../receivables/audit.js";
 import type { CustomerInput, NewCustomer, directoryInput, parseContact, profileInput } from "./customer-input.js";
 import { customerDirectory, directoryCsv } from "./customer-directory.js";
@@ -142,11 +143,12 @@ export class CustomersService {
   }
 
   profile(headers: Headers, org: string, id: string, filter: ReturnType<typeof profileInput>) {
-    return this.access.within(headers, org, filter.tab === "communications" ? "owner_read" : "read", async (tx, actor) => {
+    return this.access.within(headers, org, "read", async (tx, actor) => {
+      if (filter.tab === "communications") await requireMembership(tx, org, actor, "write", false, "agents");
       const customer = await findCustomer(tx, org, id);
       const [membership] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.organizationId, org), eq(member.userId, actor)));
-      const manager = membership.role.split(",").some((role) => role === "owner" || role === "admin");
+      const manager = allows(membership.role, "agents");
       const details = await profileContent(tx, org, id, filter.tab, filter.page, manager, customer.creditLimitPaise);
       return { customer: serialize(customer), pageSize: profilePageSize, ...filter, ...details };
     }, { isolationLevel: "repeatable read" });

@@ -10,9 +10,9 @@ const restrictedCategories = sql.join([...restricted].map((category) => sql`${ca
 export const visible = (manager: boolean) => manager ? sql`true` : sql`t.category not in (${restrictedCategories})`;
 
 export async function managerAccess(tx: Transaction, org: string, actor: string) {
-  const [user] = await tx.select({ role: member.role }).from(member)
+  const [user] = await tx.select({ role: member.role, suspended: member.suspended }).from(member)
     .where(and(eq(member.organizationId, org), eq(member.userId, actor)));
-  return !!user?.role.split(",").some((role) => role === "owner" || role === "admin");
+  return !user?.suspended && !!user?.role.split(",").some((role) => role === "owner" || role === "admin" || role === "finance_manager");
 }
 
 export async function findTask(tx: Transaction, org: string, id: string, manager: boolean, lock = false) {
@@ -80,6 +80,6 @@ export async function taskDirectory(tx: Transaction, org: string, manager: boole
 
 export async function team(tx: Transaction, org: string) {
   return (await tx.execute<{ id: string; name: string; manager: boolean }>(sql`select u.id,u.name,
-    m.role ~ '(^|,)(owner|admin)(,|$)' as manager from payflow.member m
-    join payflow."user" u on u.id=m."userId" where m."organizationId"=${org} order by u.name,u.id`)).rows;
+    m.role ~ '(^|,)(owner|admin|finance_manager)(,|$)' as manager from payflow.member m
+    join payflow."user" u on u.id=m."userId" where m."organizationId"=${org} and not m.suspended order by u.name,u.id`)).rows;
 }

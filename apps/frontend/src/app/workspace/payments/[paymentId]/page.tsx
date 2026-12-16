@@ -8,7 +8,8 @@ import { EvidenceForm, PaymentForms, ReverseForm } from "../payment-forms";
 import styles from "../payments.module.css";
 
 export default async function PaymentPage({ params }: { params: Promise<{ paymentId: string }> }) {
-  const [{ activeId, canManage }, { paymentId }] = await Promise.all([workspaceAccess(), params]);
+  const [{ activeId, canManage }, { paymentId }] = await Promise.all([workspaceAccess("payments"), params]);
+  const canReverse = (await workspaceAccess("reversals")).canManage;
   if (!activeId) redirect(paymentPath);
   if (!/^[0-9a-f-]{36}$/i.test(paymentId)) notFound();
   const prefix = "/api/v1/orgs/" + activeId + "/payments";
@@ -44,6 +45,6 @@ export default async function PaymentPage({ params }: { params: Promise<{ paymen
         <a href={endpoint + "/evidence/" + file.id}>{file.name}</a> · {Math.ceil(file.size / 1024)} KB</li>)}</ul> : <p>No evidence uploaded.</p>}
       {canManage && <EvidenceForm endpoint={endpoint} />}
     </section>
-    {canManage && !payment.reversal && <ReverseForm endpoint={endpoint} />}
+    {canReverse && !payment.reversal && <ReverseForm endpoint={endpoint} />}
   </section>;
 }

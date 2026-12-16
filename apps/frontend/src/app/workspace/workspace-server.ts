@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { authQuery, backendQuery } from "../auth-server";
+import { allows, type Capability } from "@payflow/db/permissions";
 
 type Organization = { id: string; name: string };
 type Identity = {
@@ -8,7 +9,7 @@ type Identity = {
   user: { name: string; email: string; emailVerified: boolean };
 };
 
-export const workspaceAccess = cache(async () => {
+const workspaceIdentity = cache(async () => {
   const response = await authQuery("get-session");
   if (response.status === 401) redirect("/sign-in");
   if (!response.ok) throw new Error("Could not load your PayFlow session");
@@ -23,8 +24,13 @@ export const workspaceAccess = cache(async () => {
   const roleResponse = activeId ? await authQuery("organization/get-active-member-role") : null;
   if (roleResponse?.status === 401) redirect("/sign-in");
   const membership: { role: string } | null = roleResponse?.ok ? await roleResponse.json() : null;
-  const canManage = membership?.role.split(",").some((role) => role === "owner" || role === "admin") ?? false;
-  return { identity, organizations, activeId, canManage };
+  const validation = activeId ? await backendQuery(`/api/v1/orgs/${activeId}/team/me`) : null;
+  return { identity, organizations, activeId, role: validation?.ok ? membership?.role ?? "" : "" };
+});
+
+export const workspaceAccess = cache(async (capability: Capability = "team") => {
+  const context = await workspaceIdentity();
+  return { ...context, canManage: allows(context.role, capability) };
 });
 
 async function readCount(path: string) {

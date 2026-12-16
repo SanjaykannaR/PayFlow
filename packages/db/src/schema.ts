@@ -20,6 +20,7 @@ export const member = payflow.table("member", {
   organizationId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),
   userId: text().notNull().references(() => user.id, { onDelete: "cascade" }),
   role: text().notNull().default("member"),
+  suspended: boolean().notNull().default(false),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique("member_organization_user_unique").on(table.organizationId, table.userId),
@@ -578,14 +579,27 @@ export const auditEvents = payflow.table("audit_events", {
   organizationId: uuid("organization_id").notNull().references(() => organizations.id),
   id: uuid().notNull().defaultRandom(),
   actorId: text("actor_id").notNull(),
+  actorType: text("actor_type").notNull().default("user"),
+  category: text().notNull().default("financial"),
   action: text().notNull(),
+  resourceType: text("resource_type").notNull().default("record"),
   resourceId: uuid("resource_id").notNull(),
+  status: text().notNull().default("succeeded"),
+  correlationId: text("correlation_id"),
+  previousValue: jsonb("previous_value").$type<Record<string, unknown> | null>(),
+  updatedValue: jsonb("updated_value").$type<Record<string, unknown> | null>(),
+  requestMetadata: jsonb("request_metadata").$type<Record<string, unknown>>().notNull().default({}),
   metadata: jsonb().$type<Record<string, string>>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.organizationId, table.id] }),
   index("audit_org_resource_idx").on(table.organizationId, table.resourceId),
   index("audit_report_action_date_idx").on(table.organizationId, table.action, table.createdAt),
+  index("audit_org_date_id_idx").on(table.organizationId, table.createdAt, table.id),
+  index("audit_org_category_date_idx").on(table.organizationId, table.category, table.createdAt),
+  index("audit_org_actor_date_idx").on(table.organizationId, table.actorId, table.createdAt),
+  index("audit_org_status_date_idx").on(table.organizationId, table.status, table.createdAt),
+  index("audit_created_at_idx").on(table.createdAt),
 ]);
 
 export const collectionRuns = payflow.table("collection_runs", {

@@ -17,7 +17,7 @@ const metrics = [
 ] as const;
 
 export default async function ApprovalPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("approvals"), searchParams]);
   if (!activeId || !canManage) return <section className={styles.page}>
     <h1 className="workspace-title">Approval Center</h1>
     <p>{activeId ? "This module is available to organization owners and admins." : "Select an organization to open the Approval Center."}</p>

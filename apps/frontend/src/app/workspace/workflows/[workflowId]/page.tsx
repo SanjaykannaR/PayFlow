@@ -115,7 +115,7 @@ async function Versions({ endpoint, path, before, catalog }: { endpoint: string;
 export default async function WorkflowPage({ params, searchParams }: {
   params: Promise<{ workflowId: string }>; searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const [{ activeId, canManage }, { workflowId }, search] = await Promise.all([workspaceAccess(), params, searchParams]);
+  const [{ activeId, canManage }, { workflowId }, search] = await Promise.all([workspaceAccess("workflows"), params, searchParams]);
   if (!activeId || !canManage) notFound();
   const endpoint = workflowApi(activeId);
   if (workflowId === "new") return <section className={styles.page}>

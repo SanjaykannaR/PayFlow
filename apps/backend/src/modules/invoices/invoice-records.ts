@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, NotFoundException } from "@nest
 import { activeDisputeStatusSql, and, eq, sql } from "@payflow/db/queries";
 import { disputes, invoiceCredits, invoiceDocuments, invoices, member } from "@payflow/db/schema";
 import { TenantAccess, type Transaction } from "../identity/tenant-access.js";
+import { allows } from "@payflow/db/permissions";
 import { recordEvent } from "../receivables/audit.js";
 import { documentMetadata, draftConflict, findInvoice, invoiceDetail, invoiceScope, lockInvoiceNumbers, nextNumber,
   saveDraft, serializeCredit, serializeInvoice, type Draft } from "./invoices.service.js";
@@ -143,7 +144,7 @@ export class InvoiceRecords {
       await findInvoice(tx, org, id);
       const [membership] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.organizationId, org), eq(member.userId, actor)));
-      const manager = membership.role.split(",").some((role) => role === "owner" || role === "admin");
+      const manager = allows(membership.role, "agents");
       const result = await tx.execute<{ id: string; action: string; createdAt: Date; actor: string | null }>(sql`
         with runs as (select id from payflow.collection_runs where organization_id=${org} and invoice_id=${id}),
         drafts as (select id from payflow.reminder_drafts where organization_id=${org} and run_id in (select id from runs)),

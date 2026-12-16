@@ -115,7 +115,7 @@ export class WorkflowEngine implements OnModuleInit, OnModuleDestroy {
           await this.pollApproval(stepTx, run, now);
           return;
         }
-        await requireMembership(stepTx, org, run.actorId, "write");
+        await requireMembership(stepTx, org, run.actorId, "write", false, "workflows");
         if (now >= run.deadline) {
           await stopAgent(stepTx, run, now);
           return this.fail(stepTx, run, now, "execution_timeout");
@@ -213,7 +213,7 @@ export class WorkflowEngine implements OnModuleInit, OnModuleDestroy {
       if (delivery?.status === "uncertain") return this.fail(tx, run, now, "delivery_uncertain");
     } else {
       // The approval worker also rechecks authorization once a human approves.
-      try { await requireMembership(tx, org, run.actorId, "write"); }
+      try { await requireMembership(tx, org, run.actorId, "write", false, "workflows"); }
       catch (error) {
         if (!(error instanceof HttpException) || error.getStatus() !== 403) throw error;
         if (await withdrawApproval(tx, run, run.actorId, now)) return this.fail(tx, run, now, "authorization_changed");

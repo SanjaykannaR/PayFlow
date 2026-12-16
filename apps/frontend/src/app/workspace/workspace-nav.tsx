@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brand } from "../brand";
+import { allows, type Capability } from "@payflow/db/permissions";
 import { workspaceGroups, workspaceHref, workspaceModules, type WorkspaceModule } from "./workspace-modules";
 import styles from "./shell.module.css";
 
@@ -42,7 +43,7 @@ function WorkspaceLink({ module, pathname, counts, onNavigate }: {
   );
 }
 
-function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () => void }) {
+function WorkspaceNav({ counts, role, onNavigate }: { counts: Counts; role:string; onNavigate?: () => void }) {
   const pathname = usePathname();
   return (
     <nav className={styles.navigation} aria-label="Workspace">
@@ -51,7 +52,7 @@ function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () 
           <div className={styles.navGroup} key={group.label}>
             <h2 className={styles.navHeading}>{group.label}</h2>
             <ul className={styles.navList}>
-              {group.modules.filter((module) => module.placement !== "footer").map((module) => (
+              {group.modules.filter((module) => module.placement !== "footer" && (!module.access || allows(role,module.access as Capability))).map((module) => (
                 <li key={module.slug}>
                   <WorkspaceLink module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
                 </li>
@@ -61,7 +62,7 @@ function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () 
         ))}
       </div>
       <div className={styles.navFooter}>
-        {workspaceModules.filter((module) => module.placement === "footer").map((module) => (
+        {workspaceModules.filter((module) => module.placement === "footer" && (!module.access || allows(role,module.access as Capability))).map((module) => (
           <WorkspaceLink key={module.slug} module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
         ))}
       </div>
@@ -69,10 +70,11 @@ function WorkspaceNav({ counts, onNavigate }: { counts: Counts; onNavigate?: () 
   );
 }
 
-export function WorkspaceShell({ counts, orgId, canManage, controls, children }: {
+export function WorkspaceShell({ counts, orgId, canManage, role, controls, children }: {
   counts: Counts;
   orgId?: string;
   canManage: boolean;
+  role:string;
   controls: ReactNode;
   children: ReactNode;
 }) {
@@ -143,7 +145,7 @@ export function WorkspaceShell({ counts, orgId, canManage, controls, children }:
             {collapsed ? <PanelLeftOpen aria-hidden="true" size={18} /> : <PanelLeftClose aria-hidden="true" size={18} />}
           </button>
         </div>
-        <div id="workspace-sidebar-links" className={styles.railLinks}><WorkspaceNav counts={visibleCounts} /></div>
+        <div id="workspace-sidebar-links" className={styles.railLinks}><WorkspaceNav counts={visibleCounts} role={role} /></div>
       </aside>
       <dialog ref={drawer} id="workspace-navigation-drawer" className={styles.drawer} aria-label="Workspace navigation"
         onClose={() => setDrawerOpen(false)} onClick={(event) => {
@@ -156,7 +158,7 @@ export function WorkspaceShell({ counts, orgId, canManage, controls, children }:
             <button type="button" autoFocus className={styles.iconButton} aria-label="Close navigation"
               onClick={() => drawer.current?.close()}><X aria-hidden="true" size={20} /></button>
           </div>
-          <div className={styles.railLinks}><WorkspaceNav counts={visibleCounts} onNavigate={() => drawer.current?.close()} /></div>
+          <div className={styles.railLinks}><WorkspaceNav counts={visibleCounts} role={role} onNavigate={() => drawer.current?.close()} /></div>
         </div>
       </dialog>
       <div className={styles.content}>

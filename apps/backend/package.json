@@ -7,6 +7,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test:identity": "node --env-file-if-exists=../../.env --test test/identity.test.mjs",
+    "test:team": "node --env-file-if-exists=../../.env --test test/team.test.mjs",
+    "test:audit": "node --env-file-if-exists=../../.env --test test/audit.test.mjs",
     "test:customers": "node --env-file-if-exists=../../.env --test test/customers.test.mjs",
     "test:receivables": "node --env-file-if-exists=../../.env --test test/receivables.test.mjs test/analytics.test.mjs",
     "test:reports": "node --env-file-if-exists=../../.env --test test/reports.test.mjs",

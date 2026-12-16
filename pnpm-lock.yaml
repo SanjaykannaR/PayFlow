@@ -68,6 +68,9 @@ importers:
 
   apps/frontend:
     dependencies:
+      '@payflow/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       geist:
         specifier: ^1.9.2
         version: 1.9.2(next@16.4.6(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))

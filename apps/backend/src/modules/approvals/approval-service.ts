@@ -52,7 +52,7 @@ export function decisionInput(raw: unknown) {
   }
 }
 
-const roleGate = sql`(m.role ~ '(^|,)(owner|admin)(,|$)')`;
+const roleGate = sql`(m.role ~ '(^|,)(owner|admin|finance_manager)(,|$)' and not m.suspended)`;
 
 // Include actionable pre-center drafts so the sidebar and dashboard reflect the same queue.
 async function legacyDrafts(tx: Transaction, org: string) {

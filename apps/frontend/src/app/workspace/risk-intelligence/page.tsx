@@ -48,7 +48,7 @@ function Charts({ report }: { report: Dashboard }) {
 }
 
 export default async function RiskPage({ searchParams }: { searchParams: Promise<{ category?: string; q?: string; after?: string }> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("settings"), searchParams]);
   if (!activeId) return <section><h1 className="workspace-title">Risk Intelligence</h1><p>Select an organization to view risk assessments.</p></section>;
   const prefix = "/api/v1/orgs/" + activeId + "/risk";
   const filters = new URLSearchParams();

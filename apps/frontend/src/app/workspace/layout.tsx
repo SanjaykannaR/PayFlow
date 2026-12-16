@@ -4,10 +4,10 @@ import { WorkspaceShell } from "./workspace-nav";
 import { workspaceAccess, workspaceCounts } from "./workspace-server";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
-  const { identity, organizations, activeId, canManage } = await workspaceAccess();
+  const { identity, organizations, activeId, canManage, role } = await workspaceAccess();
   const counts = activeId ? await workspaceCounts(activeId, canManage) : null;
   return (
-    <WorkspaceShell counts={counts} orgId={activeId} canManage={canManage} controls={
+    <WorkspaceShell counts={counts} orgId={activeId} canManage={canManage} role={role} controls={
       <WorkspaceControls organizations={organizations} activeId={activeId ?? ""}
         name={identity.user.name} email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canManage} />
     }>

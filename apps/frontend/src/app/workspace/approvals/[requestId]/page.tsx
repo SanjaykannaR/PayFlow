@@ -16,7 +16,7 @@ const historyLabels: Record<string, string> = {
 };
 
 export default async function ApprovalDetailPage({ params }: { params: Promise<{ requestId: string }> }) {
-  const [{ activeId, canManage }, { requestId }] = await Promise.all([workspaceAccess(), params]);
+  const [{ activeId, canManage }, { requestId }] = await Promise.all([workspaceAccess("approvals"), params]);
   if (!activeId || !canManage || !/^[a-f0-9-]{36}$/i.test(requestId)) notFound();
   const prefix = "/api/v1/orgs/" + activeId;
   const endpoint = prefix + "/approval-requests/" + requestId;

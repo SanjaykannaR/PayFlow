@@ -12,7 +12,7 @@ const labels = { note: "Internal note", inbound: "Received communication", outbo
 const dayInIndia = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 export default async function CasePage({ params, searchParams }: { params: Promise<{ disputeId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ activeId }, { disputeId }, search] = await Promise.all([workspaceAccess(), params, searchParams]);
+  const [{ activeId }, { disputeId }, search] = await Promise.all([workspaceAccess("invoices"), params, searchParams]);
   if (!activeId || !uuid.test(disputeId)) notFound();
   const endpoint = apiPath(activeId) + "/" + disputeId;
   const after = typeof search.after === "string" && uuid.test(search.after) ? search.after : undefined;

@@ -30,7 +30,7 @@ const timeName = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeSty
 export default async function CustomerProfile({ params, searchParams }: {
   params: Promise<{ customerId: string }>; searchParams: Promise<{ tab?: string; page?: string }>;
 }) {
-  const [{ customerId }, search, workspace] = await Promise.all([params, searchParams, workspaceAccess()]);
+  const [{ customerId }, search, workspace] = await Promise.all([params, searchParams, workspaceAccess("customers")]);
   if (!uuid.test(customerId)) notFound();
   const { activeId, canManage } = workspace;
   if (!activeId) return <div className={styles.page}><Link href={customerPath} className={styles.textLink}>Customers</Link>
@@ -38,7 +38,9 @@ export default async function CustomerProfile({ params, searchParams }: {
   const active = tabs.find(([key]) => key === search.tab) ?? tabs[0];
   const [tab, label] = active;
   const prefix = `/api/v1/orgs/${activeId}/customers/${customerId}`;
-  const restricted = tab === "communications" && !canManage;
+  const canReadCommunications = (await workspaceAccess("agents")).canManage;
+  const canRequestApproval = (await workspaceAccess("approvals")).canManage;
+  const restricted = tab === "communications" && !canReadCommunications;
   const query = new URLSearchParams({ tab });
   if (typeof search.page === "string") query.set("page", search.page);
   const response = await backendQuery(restricted ? prefix : `${prefix}/profile?${query}`).catch(() => null);
@@ -63,7 +65,7 @@ export default async function CustomerProfile({ params, searchParams }: {
         {customer.collectionPreference === "paused" && <span className="status-tag" data-tone="amber">Collections paused</span>}</div>
     </header>
     {tab === "overview" && canManage && <ProfileActions organization={activeId} customer={customer} />}
-    {tab === "overview" && canManage && customer.status === "active" && customer.collectionPreference === "email" &&
+    {tab === "overview" && canRequestApproval && customer.status === "active" && customer.collectionPreference === "email" &&
       <NewRequest endpoint={"/api/v1/orgs/" + activeId + "/approval-requests"} resourceId={customer.id} type="workflow" />}
     <nav className={`surface ${styles.tabs}`} aria-label="Customer profile">
       {tabs.map(([key, title]) => <Link key={key} href={profileHref(customerId, key)}

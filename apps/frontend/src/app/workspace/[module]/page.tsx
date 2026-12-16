@@ -8,14 +8,14 @@ export default async function WorkspaceModulePage({ params }: { params: Promise<
   const module = workspaceModules.find((entry) => entry.slug === slug);
   if (!module?.description) notFound();
 
-  const { activeId, canManage } = await workspaceAccess();
-  const allowed = activeId && (module.access !== "manager" || canManage);
+  const { activeId, canManage } = await workspaceAccess(module.access ?? "team");
+  const allowed = activeId && (!module.access || canManage);
 
   return (
     <section aria-labelledby="module-title" className="grid max-w-4xl gap-5">
       <h1 id="module-title" className="workspace-title">{module.label}</h1>
       {!activeId ? <p className="surface p-5 text-sm text-muted">{`Select an organization to open ${module.label}.`}</p>
-        : !allowed ? <p className="surface p-5 text-sm text-muted">This module is available to organization owners and admins.</p>
+        : !allowed ? <p className="surface p-5 text-sm text-muted">Your organization role does not include access to this module.</p>
         : <>
           <div className="surface grid justify-items-start gap-4 p-5">
             <p className="text-sm text-muted">{module.description}</p>

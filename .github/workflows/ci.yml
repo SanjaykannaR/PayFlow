@@ -59,6 +59,8 @@ jobs:
           export PAYFLOW_TEST_CASH_BROWSER=1
           export PAYFLOW_TEST_DISPUTES_BROWSER=1
           export PAYFLOW_TEST_REPORT_BROWSER=1
+          export PAYFLOW_TEST_TEAM_BROWSER=1
+          export PAYFLOW_TEST_AUDIT_BROWSER=1
           export PAYFLOW_REPORT_WORKER=0
           export PAYFLOW_RISK_SCHEDULER=0
           export PAYFLOW_COLLECTION_SCHEDULER=0
@@ -74,6 +76,8 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:3001/api/v1/docs-json | grep -o '"/api/v1/health"' > /dev/null
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | grep -F '"status":"ok"'
           pnpm --filter @payflow/backend test:identity
+          pnpm --filter @payflow/backend test:team
+          pnpm --filter @payflow/backend test:audit
           pnpm --filter @payflow/backend test:customers
           pnpm --filter @payflow/backend test:receivables
           pnpm --filter @payflow/backend test:reconciliation

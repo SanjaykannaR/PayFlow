@@ -40,7 +40,7 @@ function Dashboard({ data }: { data: PaymentDashboard }) {
 }
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, search] = await Promise.all([workspaceAccess("payments"), searchParams]);
   if (!activeId) return <section><h1 className="workspace-title">Payments</h1><p>Select an organization to view payments.</p></section>;
   const prefix = "/api/v1/orgs/" + activeId + "/payments";
   const filters = paymentFilters(search);

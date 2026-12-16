@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./permissions": { "types": "./src/permissions.ts", "default": "./dist/permissions.js" },
     "./schema": {
       "types": "./src/schema.ts",
       "default": "./dist/schema.js"

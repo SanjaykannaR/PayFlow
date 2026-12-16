@@ -12,7 +12,7 @@ const metrics = [
 ] as const;
 
 export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
-  const [{ activeId, canManage }, { after }] = await Promise.all([workspaceAccess(), searchParams]);
+  const [{ activeId, canManage }, { after }] = await Promise.all([workspaceAccess("workflows"), searchParams]);
   if (!activeId) return <section className={styles.page}><h1 className="workspace-title">Workflows</h1>
     <p>Select an organization to open its workflows.</p></section>;
   if (!canManage) notFound();
