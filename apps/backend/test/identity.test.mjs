@@ -149,6 +149,7 @@ test("frontend protects the workspace and persists organization selection throug
       assert.equal((await workspace(cookie)).status, 307);
     } finally {
       try {
+        await pool.query("DELETE FROM payflow.audit_events WHERE organization_id IN (SELECT id FROM payflow.organizations WHERE slug = ANY($1))", [slugs]);
         await pool.query("DELETE FROM payflow.organizations WHERE slug = ANY($1)", [slugs]);
         await pool.query('DELETE FROM payflow."user" WHERE email = $1', [email]);
       } finally {
