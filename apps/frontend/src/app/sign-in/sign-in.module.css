@@ -89,6 +89,22 @@
 .form label { font-size: 0.86rem; font-weight: 590; }
 .form input { min-height: 2.65rem; font-weight: 450; }
 .form input:hover { border-color: #ac9cc9; }
+.passwordField { display: grid; gap: 0.35rem; }
+.passwordInput { position: relative; }
+.passwordInput input { width: 100%; min-height: 2.75rem; padding-inline-end: 3rem; }
+.passwordInput input::-ms-reveal { display: none; }
+.passwordToggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  border-radius: 0.5rem;
+  color: var(--color-muted);
+}
+.passwordToggle:hover { color: var(--color-brand-hover); }
+.passwordToggle:focus-visible { outline: 2px solid var(--color-brand-hover); outline-offset: -4px; }
 .help { color: var(--color-muted); font-size: 0.82rem; }
 .error { color: #a21c4a; font-size: 0.85rem; }
 .submit { min-height: 2.72rem; justify-content: space-between; }

@@ -413,7 +413,9 @@ test("overview uses historical tenant records, provides drill-down and CSV, and 
     if (frontend) {
       await call("/api/auth/organization/set-active", 200, { cookie, method: "POST", body: { organizationId: org } });
       const overview = await call(`/workspace?${query}`, 200, { cookie, base: frontend });
-      assert.ok((await overview.text()).includes("AI Financial Insights"));
+      const overviewHtml = await overview.text();
+      assert.ok(overviewHtml.includes("AI Financial Insights"));
+      assert.match(overviewHtml, /href="\/workspace\/cash-flow\?days=90"/);
       const details = await call(`/workspace/overview/details?${query}&view=overdue`, 200, { cookie, base: frontend });
       assert.ok((await details.text()).includes("OVERVIEW-OVERDUE"));
       const exported = await call(`/workspace/overview/export?${query}`, 200, { cookie, base: frontend });

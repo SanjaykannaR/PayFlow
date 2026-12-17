@@ -149,7 +149,9 @@ export function DashboardCharts({ report }: { report: OverviewReport }) {
       <div className={styles.projection}>
         <Link href={detailHref(period, "collected")}><span>Collected in this period</span><strong>{rupees(report.metrics.collected)}</strong></Link>
         <Link href={detailHref(period, "forecast:90")}><span>Projected gross inflow over 90 days</span><strong>{rupees(forecast.windows.at(-1)?.amountPaise ?? "0")}</strong></Link>
-        <div><span>Net cash projection</span><strong>Unavailable</strong><p className={styles.caption}>Cash balances and expenses are required to calculate net cash.</p></div>
+        <Link href="/workspace/cash-flow?days=90"><span>Net cash projection</span><strong>Open Cash Flow</strong>
+          <p className={styles.caption}>The 90-day forecast uses confirmed cash balances and expenses. The Action Center cash plan covers seven days.</p>
+        </Link>
       </div>
     </Panel>
   </>;

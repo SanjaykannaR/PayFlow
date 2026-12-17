@@ -26,8 +26,11 @@ export function ConfigurationControls({ endpoint, kind, filters, saved }: {
   }
   return <details><summary>Saved reports and daily generation</summary>
     <form onSubmit={save} className="flex flex-wrap items-end gap-3 py-4">
-      <label>Configuration name<input name="name" required maxLength={80} /></label>
-      <label className="flex items-center gap-2"><input type="checkbox" name="daily" />Generate daily internally</label>
+      <label className="w-full sm:w-56">Configuration name<input name="name" required maxLength={80} /></label>
+      <label className="inline-flex min-h-10 min-w-0 items-center gap-2">
+        <input className="m-0 size-4 shrink-0 p-0 accent-brand" type="checkbox" name="daily" />
+        <span>Generate daily internally</span>
+      </label>
       <button className="secondary" disabled={pending}>Save configuration</button>
     </form>
     <p className="text-muted">Daily reports use a rolling range of the saved duration. The latest generated report appears here.</p>

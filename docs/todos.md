@@ -4,6 +4,7 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
+- The local workspace QA follow-up is recorded under [Browser QA fixes and demo verification](#browser-qa-fixes-and-demo-verification). Hosted CI gates the merge of these changes.
 - **16 December 2026 checkpoint:** Commit `fdbb902` is on `main`. The Settings module, contest audit documentation, synthetic role accounts, guarded demo reset script, and audit fixes are committed. `pnpm build`, `pnpm typecheck`, migrations, and the Settings API integration test passed locally. Hosted CI for `fdbb902` has not yet run. See the [contest readiness report](contest/readiness-report.md) for the full audit evidence and blockers.
 - Production deployment, persistent staging, application-wide rate limits, AI spend limits, live banking/payment integrations, and Python 3.12 local verification remain open. Do not mark production readiness complete.
 
@@ -30,7 +31,7 @@ PayFlow AI helps Indian MSMEs manage receivables from invoice issuance and parti
 
 ## Workspace expansion
 
-The following 12 modules have dedicated Next.js pages backed by organization-scoped APIs. Foundations and identity/tenancy are also implemented and tracked separately in Phases 1 and 2.
+The workspace has 16 dedicated modules backed by organization-scoped APIs. Foundations and identity/tenancy are tracked separately in Phases 1 and 2.
 
 | Workflow | Available now | Open work |
 | --- | --- | --- |
@@ -47,7 +48,7 @@ The following 12 modules have dedicated Next.js pages backed by organization-sco
 | Approval Center | Six request types, immutable versions, role and tenant checks, two-person review for sensitive actions, queued execution, and audited outcomes. | Live Redis-backed email delivery verification. |
 | Cash Flow | Confirmed cash, recurring expenses, other income, 7/30/60/90-day scenario forecasts, what-if simulation, and snapshots. | Verify explanations against the deployment AI provider. |
 
-Four navigation entries still use the shared placeholder page. Existing capabilities and remaining work are listed below.
+The remaining four modules in the workspace inventory are listed below.
 
 | Module | Status | Available today | Remaining work |
 | --- | --- | --- | --- |
@@ -221,3 +222,17 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Build and verify the organization Settings workspace with a passing local Settings API integration test.
 - [ ] Run hosted CI for `fdbb902` and complete Python 3.12 test verification.
 - [ ] Select and verify a production-like staging deployment, including backups, monitoring, email, and recovery.
+
+### Browser QA fixes and demo verification
+
+- [x] Add the PayFlow favicon and redirect authenticated visitors away from sign-in. Preserve invitation links and keep sign-in available to users with stale sessions. Three identity integration tests passed.
+- [x] Add a keyboard-accessible show/hide password button to sign-in and account creation. Verified at desktop and mobile widths in Chromium.
+- [x] Replace the hardcoded Overview net cash placeholder with a link to the 90-day Cash Flow forecast. Clarify that the seven-day Action Center plan is separate. Verified the link on mobile Chromium with a synthetic organization selected.
+- [x] Add bank CSV guidance and a downloadable sample to Reconciliation. Chromium downloaded the sample and previewed two valid rows without importing transactions.
+- [x] Align the Reports daily generation checkbox and prevent horizontal overflow when the saved-report settings are expanded. Verified at 1440 px and 375 px.
+- [x] Separate Collection Policies, AI Configuration, and Invoice Settings saves. Verify that concurrent edits to different preferences are retained, approval cannot be disabled, and unauthorized edits are rejected. The Settings integration test and desktop/mobile Chromium checks passed.
+- [x] Restore the local AI demo on port 8000 with Python 3.12, matching internal service credentials, and an MCP URL that reaches the demo API. These are local runtime settings. All 14 Python tests passed in the container.
+- [x] Verify live AI Financial Insights and Action Center recommendations with synthetic data. Both browser actions returned HTTP 200. Verify that the overdue invoice creates a draft and the disputed invoice requests human review without creating a reminder. No email was sent.
+- [x] Run the production build, typecheck, and whitespace check for the follow-up changes.
+- [ ] Verify the follow-up commit in hosted CI before merging.
+- [ ] Investigate Chromium warnings for preloaded CSS. Customer Documents and the informational Settings sections remain outside this fix set.

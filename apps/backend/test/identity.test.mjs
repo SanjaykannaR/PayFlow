@@ -113,6 +113,21 @@ test("frontend protects the workspace and persists organization selection throug
       });
       assert.equal(registration.status, 200, await registration.clone().text());
       const cookie = sessionCookie(registration);
+      const signInPage = (path, session) => fetch(new URL(path, frontendUrl), {
+        redirect: "manual",
+        headers: session ? { Cookie: session } : {},
+      });
+      assert.equal((await signInPage("/sign-in")).status, 200);
+      assert.equal((await signInPage("/sign-in", "payflow.session_token=invalid")).status, 200);
+      const signedIn = await signInPage("/sign-in", cookie);
+      assert.equal(signedIn.status, 307);
+      assert.equal(signedIn.headers.get("location"), "/workspace");
+      const invitation = await signInPage(`/sign-in?invitation=${suffix}`, cookie);
+      assert.equal(invitation.status, 307);
+      assert.equal(invitation.headers.get("location"), `/invite/${suffix}`);
+      const favicon = await fetch(new URL("/favicon.ico", frontendUrl));
+      assert.equal(favicon.status, 200);
+      assert.match(favicon.headers.get("content-type"), /^image\//);
       const modulePage = (slug) => fetch(new URL(`/workspace/${slug}`, frontendUrl), { headers: { Cookie: cookie } });
       assert.match(await (await modulePage("payments")).text(), /Select an organization to view payments/);
       const organizations = [];

@@ -1,5 +1,5 @@
 import type {IncomingMessage} from "node:http";
-import {BadRequestException,Body,Controller,Get,Inject,Module,Param,Post,Put,Req,type DynamicModule} from "@nestjs/common";
+import {BadRequestException,Body,Controller,Get,Inject,Module,Param,Patch,Post,Put,Req,type DynamicModule} from "@nestjs/common";
 import {eq,sql} from "@payflow/db/queries";
 import {organizationPreferences,organizations,riskThresholds} from "@payflow/db/schema";
 import {requireMembership,TenantAccess,type Identity} from "../identity/tenant-access.js";
@@ -45,9 +45,17 @@ class SettingsService{
     const [updated]=await tx.update(organizations).set({name:input.name??before.name,logo:input.logo===undefined?before.logo:input.logo,metadata:JSON.stringify(nextMeta)}).where(eq(organizations.id,org)).returning();
     await recordEvent(tx,{organizationId:org,actorId:actor,resourceId:org,action:"organization.settings_profile_updated",metadata:{fields:Object.keys(input).join(","),previousName:before.name,name:updated.name}});return {saved:true,profile:{name:updated.name,logo:updated.logo,...nextMeta}};
   });}
-  savePreferences(headers:IncomingMessage["headers"],org:string,raw:unknown){const v=object(raw,Object.keys(defaults));const result={...defaults,...v};
-    if(!Number.isInteger(result.defaultPaymentTermsDays)||Number(result.defaultPaymentTermsDays)<0||Number(result.defaultPaymentTermsDays)>365||!(["en","ta"].includes(String(result.collectionLanguage)))||typeof result.aiEnabled!=="boolean"||result.requireApproval!==true)throw new BadRequestException("Invalid invoice or collection defaults");
-    return this.access.within(headers,org,"write",async(tx,actor)=>{await requireMembership(tx,org,actor,"write",false,"settings");const [old]=await tx.select().from(organizationPreferences).where(eq(organizationPreferences.organizationId,org)).for("update");
+  savePreferences(headers:IncomingMessage["headers"],org:string,raw:unknown,partial=false){
+    const changes=object(raw,Object.keys(defaults));
+    return this.access.within(headers,org,"write",async(tx,actor)=>{
+      await requireMembership(tx,org,actor,"write",false,"settings");
+      // Serialize edits on the parent row even before preferences have been created.
+      await tx.select({id:organizations.id}).from(organizations).where(eq(organizations.id,org)).for("update");
+      const [old]=await tx.select().from(organizationPreferences).where(eq(organizationPreferences.organizationId,org));
+      const result={...defaults,...(partial ? old?.preferences : undefined),...changes};
+      if(!Number.isInteger(result.defaultPaymentTermsDays)||Number(result.defaultPaymentTermsDays)<0||Number(result.defaultPaymentTermsDays)>365||
+        (result.collectionLanguage!=="en"&&result.collectionLanguage!=="ta")||typeof result.aiEnabled!=="boolean"||result.requireApproval!==true)
+        throw new BadRequestException("Invalid invoice or collection defaults");
       await tx.insert(organizationPreferences).values({organizationId:org,preferences:result,updatedBy:actor}).onConflictDoUpdate({target:organizationPreferences.organizationId,set:{preferences:result,updatedBy:actor,updatedAt:sql`now()`}});
       await recordEvent(tx,{organizationId:org,actorId:actor,resourceId:org,action:"organization.settings_preferences_updated",metadata:{previousTerms:String(old?.preferences.defaultPaymentTermsDays??defaults.defaultPaymentTermsDays),paymentTerms:String(result.defaultPaymentTermsDays),aiEnabled:String(result.aiEnabled)}});return {saved:true,preferences:result};});}
   testIntegration(headers:IncomingMessage["headers"],org:string,provider:string){if(!["smtp","ai"].includes(provider))throw new BadRequestException("This integration does not support connection testing");return this.access.within(headers,org,"write",async(tx,actor)=>{
@@ -63,6 +71,7 @@ class SettingsService{
   @Get() read(@Req()r:IncomingMessage,@Param("orgId",uuidPipe)o:string){return this.service.read(r.headers,o);}
   @Put("profile") profile(@Req()r:IncomingMessage,@Param("orgId",uuidPipe)o:string,@Body()b:unknown){return this.service.saveProfile(r.headers,o,b);}
   @Put("preferences") preferences(@Req()r:IncomingMessage,@Param("orgId",uuidPipe)o:string,@Body()b:unknown){return this.service.savePreferences(r.headers,o,b);}
+  @Patch("preferences") patchPreferences(@Req()r:IncomingMessage,@Param("orgId",uuidPipe)o:string,@Body()b:unknown){return this.service.savePreferences(r.headers,o,b,true);}
   @Post("test/:provider") test(@Req()r:IncomingMessage,@Param("orgId",uuidPipe)o:string,@Param("provider")p:string){return this.service.testIntegration(r.headers,o,p);}
 }
 @Module({controllers:[SettingsController]})export class SettingsModule{static register(identity:Identity):DynamicModule{return{module:SettingsModule,providers:[{provide:SettingsService,useValue:new SettingsService(identity)}]};}}

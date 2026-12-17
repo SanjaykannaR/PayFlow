@@ -7,6 +7,9 @@ import styles from "./reconciliation.module.css";
 
 const fieldLabels = { date: "Transaction date", amount: "Amount", reference: "Reference", description: "Description",
   direction: "Direction", credit: "Credit", debit: "Debit" };
+const statementSample = "Date,Amount,Reference,Description,Direction\r\n" +
+  "2026-01-05,1250.00,DEMO-CREDIT,Sample customer payment,CR\r\n" +
+  "2026-01-06,75.00,DEMO-DEBIT,Sample bank fee,DR\r\n";
 const guesses: Record<keyof typeof fieldLabels, string[]> = {
   date: ["date", "transactiondate", "valuedate", "postedon"],
   amount: ["amount", "transactionamount", "amountinr"],
@@ -92,8 +95,16 @@ export function StatementImport({ prefix, onImport }: { prefix: string; onImport
   return <details className={`surface ${styles.card}`}>
     <summary className="cursor-pointer font-semibold">Import bank statement</summary>
     <div className={`mt-4 ${styles.stack}`}>
+      <p className="text-muted" id="statement-csv-help">
+        Choose a UTF-8 CSV with column headers, transaction dates, and amounts in INR. Use one amount column or separate
+        credit and debit columns. The limit is 500 rows and 60 KB. After choosing a file, map its columns and preview
+        the transactions before importing.
+      </p>
+      <a className="secondary w-fit" href={`data:text/csv;charset=utf-8,${encodeURIComponent(statementSample)}`}
+        download="payflow-bank-statement-sample.csv">Download sample bank CSV</a>
       <label className={styles.label}>Bank statement CSV
-        <input type="file" accept=".csv,text/csv" disabled={pending} onChange={(event) => void inspect(event.target.files?.[0])} />
+        <input type="file" accept=".csv,text/csv" aria-describedby="statement-csv-help" disabled={pending}
+          onChange={(event) => void inspect(event.target.files?.[0])} />
       </label>
       {columns.length > 0 && <form key={fileVersion} className={styles.stack} onSubmit={compare} onChange={() => setPreview(undefined)}>
         <div className={styles.fields}>
