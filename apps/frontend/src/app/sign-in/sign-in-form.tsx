@@ -6,7 +6,7 @@ import { submitAuth } from "../auth-request";
 import { Brand } from "../brand";
 import styles from "./sign-in.module.css";
 
-export default function SignInForm() {
+export default function SignInForm({ allowSignup }: { allowSignup: boolean }) {
   const [register, setRegister] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [pending, setPending] = useState(false);
@@ -64,10 +64,10 @@ export default function SignInForm() {
             {pending ? <LoaderCircle className={styles.spinner} aria-hidden="true" size={18} /> : <ArrowRight aria-hidden="true" size={18} />}
           </button>
         </form>
-        <button type="button" className={styles.switch} disabled={pending}
+        {allowSignup && <button type="button" className={styles.switch} disabled={pending}
           onClick={() => { setRegister(!register); setPasswordVisible(false); setError(""); }}>
           {register ? "Back to Sign In" : "Create an Account"}
-        </button>
+        </button>}
       </section>
     </main>
   );

@@ -1,0 +1,84 @@
+services:
+  - type: web
+    name: payflow-contest-api
+    runtime: node
+    plan: free
+    autoDeployTrigger: 'off'
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/backend... build
+    startCommand: pnpm --filter @payflow/backend start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: PAYFLOW_DISABLE_SIGNUP
+        value: '1'
+      - key: DATABASE_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: COLLECTIONS_AI_URL
+        sync: false
+      - key: OVERVIEW_INSIGHTS_SECRET
+        sync: false
+      - key: RISK_INSIGHTS_SECRET
+        sync: false
+      - key: REMINDER_SANDBOX_ONLY
+        value: '1'
+      - key: PAYFLOW_REPORT_WORKER
+        value: '0'
+      - key: PAYFLOW_RISK_SCHEDULER
+        value: '0'
+      - key: PAYFLOW_COLLECTION_SCHEDULER
+        value: '0'
+      - key: PAYFLOW_APPROVAL_WORKER
+        value: '0'
+      - key: PAYFLOW_ACTION_WORKER
+        value: '0'
+      - key: PAYFLOW_WORKFLOW_WORKER
+        value: '0'
+  - type: web
+    name: payflow-contest-web
+    runtime: node
+    plan: free
+    autoDeployTrigger: 'off'
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/frontend... build
+    startCommand: pnpm --filter @payflow/frontend start --hostname 0.0.0.0 --port "$PORT"
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: PAYFLOW_DISABLE_SIGNUP
+        value: '1'
+      - key: BETTER_AUTH_URL
+        sync: false
+  - type: web
+    name: payflow-contest-ai
+    runtime: python
+    plan: free
+    autoDeployTrigger: 'off'
+    buildCommand: python -m pip install uv && uv sync --locked --project services/ai
+    startCommand: uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --host 0.0.0.0 --port "$PORT"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: '3.12.12'
+      - key: COLLECTIONS_MCP_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: OVERVIEW_INSIGHTS_SECRET
+        sync: false
+      - key: RISK_INSIGHTS_SECRET
+        sync: false
+      - key: CREWAI_DISABLE_TELEMETRY
+        value: 'true'
+      - key: OTEL_SDK_DISABLED
+        value: 'true'

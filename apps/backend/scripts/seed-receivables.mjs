@@ -8,6 +8,11 @@ if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)) {
 const email = "receivables-demo@example.test";
 const password = process.env.DEMO_OWNER_PASSWORD;
 if (!password || password.length < 12) throw new Error("Set DEMO_OWNER_PASSWORD to at least 12 characters");
+const viewerPassword = process.env.DEMO_VIEWER_PASSWORD || password;
+if (viewerPassword.length < 12) throw new Error("Set DEMO_VIEWER_PASSWORD to at least 12 characters");
+if (process.env.PAYFLOW_HOSTED_DEMO_SEED === "1" && viewerPassword === password) {
+  throw new Error("The hosted seed requires a distinct DEMO_VIEWER_PASSWORD");
+}
 
 let cookie;
 async function request(path, { method = "GET", body, key, allow } = {}) {
@@ -111,7 +116,7 @@ for (const tenant of tenants) {
   console.log(`Seeded ${tenant.name}`);
 }
 
-async function demoUser(userEmail, name) {
+async function demoUser(userEmail, name, password) {
   const signIn = await fetch(new URL("/api/auth/sign-in/email", origin), {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
     body: JSON.stringify({ email: userEmail, password }),
@@ -132,7 +137,7 @@ try {
     { email: "accountant-demo@example.test", name: "Demo Accountant", role: "accountant" },
     { email: "viewer-demo@example.test", name: "Demo Read-only Viewer", role: "viewer" },
   ]) {
-    const userId = await demoUser(demoMember.email, demoMember.name);
+    const userId = await demoUser(demoMember.email, demoMember.name, demoMember.role === "viewer" ? viewerPassword : password);
     const result = await pool.query(`insert into payflow.member(id,"organizationId","userId",role,"createdAt")
       values($1,$2,$3,$4,now()) on conflict ("organizationId","userId") do update
       set role=excluded.role,suspended=false returning id`, [randomUUID(), primary, userId, demoMember.role]);

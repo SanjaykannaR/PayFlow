@@ -16,5 +16,5 @@ export default async function SignInPage({ searchParams }: {
     redirect("/workspace");
   }
 
-  return <SignInForm />;
+  return <SignInForm allowSignup={process.env.PAYFLOW_DISABLE_SIGNUP !== "1"} />;
 }

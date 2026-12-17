@@ -87,7 +87,7 @@ async function bootstrap() {
     SwaggerModule.createDocument(app, contract),
   );
 
-  await app.listen(Number(process.env.API_PORT ?? 3001), "127.0.0.1");
+  await app.listen(Number(process.env.PORT ?? process.env.API_PORT ?? 3001), process.env.API_HOST ?? "127.0.0.1");
 }
 
 bootstrap().catch((error: unknown) => {

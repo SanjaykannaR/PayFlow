@@ -40,7 +40,7 @@ export function createIdentity() {
     trustedOrigins: [frontendOrigin],
     secret: BETTER_AUTH_SECRET,
     database: pool,
-    emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    emailAndPassword: { enabled: true, minPasswordLength: 12, disableSignUp: process.env.PAYFLOW_DISABLE_SIGNUP === "1" },
     databaseHooks: {
       session: {
         create: { after: async (session) => {
@@ -64,6 +64,7 @@ export function createIdentity() {
     },
     advanced: { cookiePrefix: "payflow", database: { generateId: () => randomUUID() } },
     plugins: [organization({
+      allowUserToCreateOrganization: process.env.PAYFLOW_DISABLE_SIGNUP !== "1",
       roles: { owner: ownerAc, admin: adminAc, member: memberAc, finance_manager: memberAc,
         accountant: memberAc, collection_executive: memberAc, viewer: memberAc },
       disableOrganizationDeletion: true,

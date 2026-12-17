@@ -15,4 +15,6 @@ Before a production pilot, an operator must select and document the hosting targ
 
 ## Contest sandbox
 
+For the hosted zero-cost demo, use the [free deployment and Stripe sandbox runbook](free-contest-deployment.md).
+
 Use the isolated demo reset script and Mailpit described in [the demo script](../contest/demo-script.md). The demo is for synthetic data and local testing. `REMINDER_SANDBOX_ONLY=1` rejects non-synthetic recipients for collection email delivery. Do not point it at real customer records or production email.
