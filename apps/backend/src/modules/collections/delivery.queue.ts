@@ -26,7 +26,7 @@ export class DeliveryQueue implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly deliveries: DeliveryService) {}
 
   onModuleInit() {
-    if (!process.env.REDIS_URL) return;
+    if (!process.env.REDIS_URL || process.env.PAYFLOW_DISABLE_REMINDER_DELIVERY === "1") return;
     const connection = connectionOptions(process.env.REDIS_URL);
     const queue = this.queue = new Queue<DeliveryJob, void, "deliver", DeliveryJob, void, "deliver">("payflow-reminder-delivery", {
       connection: { ...connection, enableOfflineQueue: false, maxRetriesPerRequest: 1 },

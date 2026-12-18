@@ -17,6 +17,7 @@ const deliveryScope = ({ organizationId, deliveryId }: DeliveryJob) =>
 const messageIdFor = (org: string, delivery: string) => `<${org}.${delivery}@reminders.payflow.local>`;
 
 function smtpAdapter(): SendMail {
+  if (process.env.PAYFLOW_DISABLE_REMINDER_DELIVERY === "1") return async () => "failed";
   const url = new URL(process.env.SMTP_URL!);
   if (url.protocol !== "smtp:" && url.protocol !== "smtps:") throw new Error("Invalid SMTP protocol");
   const secure = url.protocol === "smtps:";
@@ -46,6 +47,9 @@ async function approvalFor(tx: Transaction, org: string, approval: string) {
 }
 
 export async function approvedPayload(tx: Transaction, org: string, approval: Approval) {
+  if (process.env.PAYFLOW_DISABLE_REMINDER_DELIVERY === "1") {
+    throw new ConflictException("Reminder delivery is disabled in this deployment");
+  }
   const { draft, invoice, recipient } = await lockDraft(tx, org, approval.draftId, approval.revision);
   const current = await approvalFor(tx, org, approval.id);
   if (current.invalidatedAt || recipient !== current.recipient || draft.recipient !== current.recipient ||
