@@ -16,11 +16,11 @@ This runbook covers a synthetic contest demo on Render Free, Neon Free, and Groq
 
 | Service | Build command | Start command | Health path |
 | --- | --- | --- | --- |
-| Backend, Node.js 24 | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/backend... build` | `pnpm --filter @payflow/backend start` | `/api/v1/health` |
-| Frontend, Node.js 24 | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/frontend... build` | `pnpm --filter @payflow/frontend start --hostname 0.0.0.0 --port "$PORT"` | `/` |
+| Backend, Node.js 24 | `corepack pnpm install --frozen-lockfile && corepack pnpm --filter @payflow/backend... build` | `corepack pnpm --filter @payflow/backend start` | `/api/v1/health` |
+| Frontend, Node.js 24 | `corepack pnpm install --frozen-lockfile && corepack pnpm --filter @payflow/frontend... build` | `corepack pnpm --filter @payflow/frontend start --hostname 0.0.0.0 --port "$PORT"` | `/` |
 | AI, Python 3.12 | `python -m pip install uv && uv sync --locked --project services/ai` | `uv run --locked --project services/ai uvicorn payflow_ai.main:app --app-dir services/ai/src --host 0.0.0.0 --port "$PORT"` | `/health` |
 
-If Corepack is missing from the selected Node.js 24 runtime, install it before running `corepack enable`. Pin the Python 3.12 runtime in the AI service settings.
+Call `corepack pnpm` directly to use the workspace's pinned pnpm version. `corepack enable` attempts to install shims next to the runtime binary, which fails with `EROFS` on Render's read-only `/usr/bin`. Pin the Python 3.12 runtime in the AI service settings. [Corepack read-only filesystem guidance](https://github.com/nodejs/corepack#corepack-enable--name)
 
 ### Environment variables
 

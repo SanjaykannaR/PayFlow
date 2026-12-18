@@ -4,8 +4,8 @@ services:
     runtime: node
     plan: free
     autoDeployTrigger: 'off'
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/backend... build
-    startCommand: pnpm --filter @payflow/backend start
+    buildCommand: corepack pnpm install --frozen-lockfile && corepack pnpm --filter @payflow/backend... build
+    startCommand: corepack pnpm --filter @payflow/backend start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_VERSION
@@ -51,8 +51,8 @@ services:
     runtime: node
     plan: free
     autoDeployTrigger: 'off'
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @payflow/frontend... build
-    startCommand: pnpm --filter @payflow/frontend start --hostname 0.0.0.0 --port "$PORT"
+    buildCommand: corepack pnpm install --frozen-lockfile && corepack pnpm --filter @payflow/frontend... build
+    startCommand: corepack pnpm --filter @payflow/frontend start --hostname 0.0.0.0 --port "$PORT"
     healthCheckPath: /
     envVars:
       - key: NODE_VERSION
