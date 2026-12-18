@@ -4,7 +4,8 @@ Work through one phase at a time. Record verification results, failures, and blo
 
 ## Resume here
 
-- The local workspace QA follow-up is recorded under [Browser QA fixes and demo verification](#browser-qa-fixes-and-demo-verification). Hosted CI gates the merge of these changes.
+- The free contest demo is live on Render, with Neon for synthetic data and Groq for AI drafting. See [Hosted contest demo verification](#hosted-contest-demo-verification) for the verified login and AI results. [Open PayFlow AI](https://payflow-contest-web.onrender.com/sign-in)
+- Workspace QA fixes landed on `main` at `b73b69e`. [GitHub Actions Baseline checks #31](https://github.com/SanjaykannaR/PayFlow/actions/runs/49987438989) passed on `main` for that commit. See [Browser QA fixes and demo verification](#browser-qa-fixes-and-demo-verification) for the scope and local test results.
 - **16 December 2026 checkpoint:** Commit `fdbb902` is on `main`. The Settings module, contest audit documentation, synthetic role accounts, guarded demo reset script, and audit fixes are committed. `pnpm build`, `pnpm typecheck`, migrations, and the Settings API integration test passed locally. Hosted CI for `fdbb902` has not yet run. See the [contest readiness report](contest/readiness-report.md) for the full audit evidence and blockers.
 - Production deployment, persistent staging, application-wide rate limits, AI spend limits, live banking/payment integrations, and Python 3.12 local verification remain open. Do not mark production readiness complete.
 
@@ -234,5 +235,13 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Restore the local AI demo on port 8000 with Python 3.12, matching internal service credentials, and an MCP URL that reaches the demo API. These are local runtime settings. All 14 Python tests passed in the container.
 - [x] Verify live AI Financial Insights and Action Center recommendations with synthetic data. Both browser actions returned HTTP 200. Verify that the overdue invoice creates a draft and the disputed invoice requests human review without creating a reminder. No email was sent.
 - [x] Run the production build, typecheck, and whitespace check for the follow-up changes.
-- [ ] Verify the follow-up commit in hosted CI before merging.
+- [x] Verify `b73b69e` in hosted CI before merging and confirm the subsequent run on `main`. [Baseline checks #30 on the feature branch](https://github.com/SanjaykannaR/PayFlow/actions/runs/49987022378) and [Baseline checks #31 on `main`](https://github.com/SanjaykannaR/PayFlow/actions/runs/49987438989) both passed.
 - [ ] Investigate Chromium warnings for preloaded CSS. Customer Documents and the informational Settings sections remain outside this fix set.
+
+### Hosted contest demo verification
+
+- [x] Deploy the synthetic contest demo on Render Free with Neon Free and Groq Free. The public frontend, NestJS API health endpoint, and Python AI health endpoint each returned HTTP 200. [Live sign-in](https://payflow-contest-web.onrender.com/sign-in) · [API health](https://payflow-contest-api.onrender.com/api/v1/health) · [AI health](https://payflow-contest-ai.onrender.com/health)
+- [x] Verify that the seeded read-only viewer and owner can sign in through the hosted frontend and reach the workspace. Share viewer credentials privately.
+- [x] Generate a live Groq reminder draft for `DEMO-OVERDUE` in the synthetic Kaveri organization. The request returned HTTP 202 after 41 seconds, the run completed, and the saved draft was linked to a human approval request. No email was sent.
+- [x] Fix the frontend proxy timeout exposed by the first hosted drafting attempt. The production build and a 32-second local proxy test passed, and the hosted retest passed after the frontend redeployed. [Deployed frontend commit](https://github.com/SanjaykannaR/PayFlow/commit/78f23daa34b0f920ac63c9f6a9fbffa771f1d2a6) · [Baseline checks #36](https://github.com/SanjaykannaR/PayFlow/actions/runs/50297037031)
+- The hosted demo uses synthetic data and keeps external email delivery and background schedules disabled. See the [free deployment runbook](runbooks/free-contest-deployment.md) for cold starts and the local mail sandbox.
