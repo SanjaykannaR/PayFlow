@@ -1,6 +1,11 @@
 import nodemailer from "nodemailer";
 
 export function createIdentityMailer() {
+  if (process.env.PAYFLOW_DISABLE_IDENTITY_EMAIL === "1") {
+    return async (_email: string, _subject: string, _text: string): Promise<void> => {
+      throw new Error("Identity email delivery is disabled in this deployment");
+    };
+  }
   const { SMTP_URL, IDENTITY_EMAIL_FROM } = process.env;
   if (!SMTP_URL || !IDENTITY_EMAIL_FROM) {
     throw new Error("Set SMTP_URL and IDENTITY_EMAIL_FROM");
