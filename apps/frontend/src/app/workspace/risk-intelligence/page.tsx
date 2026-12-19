@@ -65,6 +65,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   return <section className={styles.page}>
     <h1 className="workspace-title">Risk Intelligence</h1>
     <p className="text-muted">Heuristic scores guide collection priority. Customers without cash settlement history show a possible range.</p>
+    <p className="text-muted">These figures use saved portfolio assessments. The invoice-based indicators in Overview, Customers, and Invoices can be available while a portfolio assessment is pending.</p>
     {report ? <>
       <Charts report={report} />
       {canManage && <ThresholdForm key={activeId} prefix={prefix} current={report.thresholds} />}

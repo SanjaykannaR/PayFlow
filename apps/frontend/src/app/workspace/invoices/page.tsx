@@ -105,7 +105,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         {!showDetail && <section className={`surface ${styles.register}`} aria-labelledby="invoice-register">
           <div className={styles.tableHeading}>
             <div><h2 id="invoice-register">All invoices</h2><p>{invoicePage.items.length} shown</p></div>
-            <span className={styles.tableIcon}><FileText size={17} aria-hidden="true" /></span>
+            <span className={styles.tableIcon} aria-hidden="true"><FileText size={17} /></span>
           </div>
           <form action={path} className={styles.directoryFilters} role="search" aria-label="Invoice directory filters">
             <label>Search<input type="search" name="q" maxLength={100} placeholder="Invoice number or customer" defaultValue={directory.q} /></label>
@@ -118,7 +118,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           </form>
           {invoicePage.items.length ? <div className={styles.ledgerScroll} role="region" aria-label="Invoice directory rows" tabIndex={0}>
             <table className={styles.ledgerTable} aria-labelledby="invoice-register">
-            <thead><tr>{["Invoice / Customer", "Issue date", "Due date", "Invoice amount", "GST", "Paid", "Outstanding", "Days overdue", "Status", "Risk"].map((label) =>
+            <thead><tr>{["Invoice / Customer", "Issue date", "Due date", "Invoice amount", "GST", "Paid", "Outstanding", "Days overdue", "Status", "Invoice risk indicator"].map((label) =>
               <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{invoicePage.items.map((item) => (
               <tr key={item.id}>

@@ -19,7 +19,7 @@
 .tableWrap { overflow: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .table :is(th,td) { padding: .7rem; text-align: left; border-bottom: 1px solid var(--line, #e3deed); }
-.table th { white-space: nowrap; }
+.table :is(th,td) { overflow-wrap: anywhere; }
 .table td:first-child a { color: #573698; overflow-wrap: anywhere; }
 .empty { padding: 1rem; }
 .fileList { display: grid; gap: .5rem; margin-top: .6rem; overflow-wrap: anywhere; }

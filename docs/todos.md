@@ -245,3 +245,12 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Generate a live Groq reminder draft for `DEMO-OVERDUE` in the synthetic Kaveri organization. The request returned HTTP 202 after 41 seconds, the run completed, and the saved draft was linked to a human approval request. No email was sent.
 - [x] Fix the frontend proxy timeout exposed by the first hosted drafting attempt. The production build and a 32-second local proxy test passed, and the hosted retest passed after the frontend redeployed. [Deployed frontend commit](https://github.com/SanjaykannaR/PayFlow/commit/78f23daa34b0f920ac63c9f6a9fbffa771f1d2a6) · [Baseline checks #36](https://github.com/SanjaykannaR/PayFlow/actions/runs/50297037031)
 - The hosted demo uses synthetic data and keeps external email delivery and background schedules disabled. See the [free deployment runbook](runbooks/free-contest-deployment.md) for cold starts and the local mail sandbox.
+
+### Hosted viewer QA follow-up
+
+- [x] Apply frontend security headers for clickjacking, content sniffing, referrers, and browser permissions. Enable HSTS with the hosted HTTPS API configuration and remove the Next.js framework header.
+- [x] Hide organization creation and verification email actions when the hosted demo disables them. Pass the identity-email flag to the Render frontend so the workspace menu follows the same configuration as the API.
+- [x] Wrap customer detail tabs and payment columns on desktop, align dispute eligibility checkboxes, and mark the invoice register icon as decorative.
+- [x] Label Overview CSV amounts in paise and distinguish invoice-based risk flags from saved portfolio assessments.
+- [x] Run the production build and typecheck. Verify headers, viewer controls, copy, and desktop and mobile layouts in Chromium against the synthetic demo data.
+- [ ] Review Customer Documents, hosted detail-page latency, and Chromium CSS preload warnings. Evaluate a script-source CSP separately.

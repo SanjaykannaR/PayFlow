@@ -9,7 +9,9 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   return (
     <WorkspaceShell counts={counts} orgId={activeId} canManage={canManage} role={role} controls={
       <WorkspaceControls organizations={organizations} activeId={activeId ?? ""}
-        name={identity.user.name} email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canManage} />
+        name={identity.user.name} email={identity.user.email} emailVerified={identity.user.emailVerified} canInvite={canManage}
+        allowOrganizationCreation={process.env.PAYFLOW_DISABLE_SIGNUP !== "1"}
+        identityEmailEnabled={process.env.PAYFLOW_DISABLE_IDENTITY_EMAIL !== "1"} />
     }>
       {children}
     </WorkspaceShell>

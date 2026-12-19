@@ -30,7 +30,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       <label>Status<select name="status" defaultValue={filters.get("status") ?? "active"}>
         <option value="active">Active</option><option value="archived">Archived</option><option value="all">All statuses</option>
       </select></label>
-      <label>Risk<select name="risk" defaultValue={filters.get("risk") ?? "all"}>
+      <label>Invoice-based risk<select name="risk" defaultValue={filters.get("risk") ?? "all"}>
         <option value="all">All risk levels</option>{Object.entries(riskLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       <label>Sort by<select name="sort" defaultValue={filters.get("sort") ?? "name"}>
@@ -54,7 +54,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
 function DirectoryTable({ items }: { items: DirectoryCustomer[] }) {
   return <div className={`surface ${styles.tableWrap}`}>
     <table className={styles.directory} aria-label="Customer directory">
-      <thead><tr>{["Customer", "Contact", "Billing", "Terms and credit", "Balances", "Risk and status", "Last payment"].map((header) =>
+      <thead><tr>{["Customer", "Contact", "Billing", "Terms and credit", "Balances", "Invoice-based risk and status", "Last payment"].map((header) =>
         <th key={header} scope="col">{header}</th>)}</tr></thead>
       <tbody>{items.map((item) => <tr key={item.id}>
         <td data-label="Customer"><Link className={styles.textLink} href={profileHref(item.id)}>{item.name}</Link>
@@ -64,7 +64,7 @@ function DirectoryTable({ items }: { items: DirectoryCustomer[] }) {
         <td data-label="Terms / credit">{item.paymentTermsDays === null ? "Terms unspecified" : `${item.paymentTermsDays} days`}
           <small>{item.creditLimitPaise === null ? "No credit limit" : rupees(item.creditLimitPaise)}</small></td>
         <td data-label="Balances"><strong>{rupees(item.outstandingPaise)}</strong><small>{rupees(item.overduePaise)} overdue</small></td>
-        <td data-label="Risk / status"><span className="status-tag" data-tone={riskTone[item.risk]}>{riskLabel[item.risk]}</span>
+        <td data-label="Invoice-based risk / status"><span className="status-tag" data-tone={riskTone[item.risk]}>{riskLabel[item.risk]}</span>
           <small>{item.status === "active" ? "Active" : "Archived"}</small></td>
         <td data-label="Last payment">{item.lastPaymentDate ? <time dateTime={item.lastPaymentDate}>
           {displayDate(item.lastPaymentDate)}</time> : "No payments"}</td>

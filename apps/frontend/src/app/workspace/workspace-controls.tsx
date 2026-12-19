@@ -7,13 +7,16 @@ import styles from "./shell.module.css";
 
 export type Organization = { id: string; name: string };
 
-export function WorkspaceControls({ organizations, activeId, name, email, emailVerified, canInvite }: {
+export function WorkspaceControls({ organizations, activeId, name, email, emailVerified, canInvite,
+  allowOrganizationCreation, identityEmailEnabled }: {
   organizations: Organization[];
   activeId: string;
   name: string;
   email: string;
   emailVerified: boolean;
   canInvite: boolean;
+  allowOrganizationCreation: boolean;
+  identityEmailEnabled: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -79,19 +82,19 @@ export function WorkspaceControls({ organizations, activeId, name, email, emailV
             <p className="text-xs font-semibold text-slate-600">Signed in as</p>
             <p className="text-sm font-semibold" translate="no">{email}</p>
           </div>
-          <button type="button" className={styles.settingLink} disabled={pending} onClick={() => setCreating(!creating)}>
+          {allowOrganizationCreation && <button type="button" className={styles.settingLink} disabled={pending} onClick={() => setCreating(!creating)}>
             {creating ? "Cancel" : "Create Organization"}
-          </button>
-          {creating && <form autoComplete="off" className="grid gap-3" onSubmit={create}>
+          </button>}
+          {allowOrganizationCreation && creating && <form autoComplete="off" className="grid gap-3" onSubmit={create}>
             <label>Organization name<input name="name" maxLength={160} required /></label>
             <label>Organization slug<input name="slug" maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
               spellCheck={false} aria-describedby="slug-help" required /></label>
             <p className="text-sm text-slate-600" id="slug-help">Use lowercase letters, numbers, and hyphens between words.</p>
             <button className="primary" disabled={pending}>{pending ? "Creating…" : "Create Organization"}</button>
           </form>}
-          {!emailVerified && <button className={styles.settingLink} disabled={pending}
+          {identityEmailEnabled && !emailVerified && <button className={styles.settingLink} disabled={pending}
             onClick={() => void change("send-verification-email", { email })}>Send Verification Email</button>}
-          {selected && canInvite && <form className="grid gap-2 border-t border-slate-200 pt-3"
+          {identityEmailEnabled && selected && canInvite && <form className="grid gap-2 border-t border-slate-200 pt-3"
             onSubmit={(event) => {
               event.preventDefault();
               const fields = new FormData(event.currentTarget);

@@ -18,7 +18,7 @@ const definitions = [
   { key: "dueSoon", label: "Due within 7 days", icon: CalendarDays, view: "due-soon", unit: "money",
     description: "Outstanding balances due from the closing date through seven days later." },
   { key: "highRisk", label: "High-risk customers", icon: ShieldAlert, view: "high-risk", unit: "count",
-    description: "Distinct customers with at least one open invoice scoring 60 or above." },
+    description: "Distinct customers with at least one open invoice scoring 60 or above under the invoice-based indicator." },
   { key: "efficiencyBps", label: "Collection efficiency", icon: Gauge, view: "efficiency", unit: "percent",
     description: "Share of issued value collected by the close for invoices due during the range." },
   { key: "paymentDaysHundredths", label: "Average days to payment", icon: Clock3, view: "payment-days", unit: "days",
@@ -136,7 +136,7 @@ export function DashboardCharts({ report }: { report: OverviewReport }) {
           <p>Projects payment at the due date or after seven days for overdue invoices. Excludes {rupees(forecast.disputedPaise)} in disputed balances.</p>
         </details>
       </Panel>
-      <Panel id="risk-distribution" title="Customer Risk Distribution" subtitle="Customers grouped by their highest open-invoice score">
+      <Panel id="risk-distribution" title="Customer Risk Distribution" subtitle="Invoice-based indicator grouped by each customer’s highest open-invoice score">
         {riskTotal ? <ul className={styles.distribution}>{risk.map(({ level, count }) =>
           <li key={level} data-level={level}><Link href={detailHref(period, `risk:${level}`)}>
             <span>{level} risk</span><strong>{count} {count === 1 ? "customer" : "customers"}</strong>

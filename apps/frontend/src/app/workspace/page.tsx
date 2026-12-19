@@ -59,12 +59,13 @@ async function DashboardReport({ searchParams }: { searchParams: Promise<Search>
       </form>
       <div className={styles.toolbarActions}>
         <DashboardRefresh />
-        <a href={`/workspace/overview/export?${reportQuery(period)}`} className="secondary"><Download size={16} aria-hidden="true" />Export CSV</a>
+        <a href={`/workspace/overview/export?${reportQuery(period)}`} className="secondary" aria-describedby="overview-export-units"><Download size={16} aria-hidden="true" />Export CSV</a>
       </div>
       <p className={styles.periodCaption}>
         <CalendarDays size={15} aria-hidden="true" />
         Closing balances {displayDate(period.to)} · Compared with {displayDate(previousPeriod.from)} to {displayDate(previousPeriod.to)} · UTC
       </p>
+      <p className={styles.periodCaption} id="overview-export-units">CSV amounts use paise (100 = ₹1) and rates use basis points (100 = 1%).</p>
     </div>
     <KpiCards report={report} />
     <DashboardCharts report={report} />
