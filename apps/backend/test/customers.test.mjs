@@ -283,7 +283,8 @@ test("customer API scopes reads and writes to current tenant membership", async 
         await page.getByRole("link", { name: "Payment Behavior", exact: true }).click();
         await page.getByRole("heading", { name: "Historical payment trends" }).waitFor();
         await page.getByRole("link", { name: "Documents", exact: true }).click();
-        await page.getByRole("heading", { name: "Documents unavailable" }).waitFor();
+        await page.getByRole("heading", { name: "Documents", exact: true }).waitFor();
+        await page.getByRole("link", { name: "Download synthetic-customer-invoice.pdf" }).waitFor();
         for (const width of [820, 390, 320]) {
           await page.setViewportSize({ width, height: 780 });
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
