@@ -256,4 +256,5 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] List invoice attachments in Customer Documents and reuse the authorized invoice download route. Cover metadata, download integrity, and tenant isolation in the customer integration suite.
 - [x] Reduce workspace data round trips by fetching session and organization list together and using the validated team role directly. Disable speculative prefetches in the workspace and customer tabs and inline initial route styles.
 - [x] Enforce a per-response script nonce on rendered pages and disable shared caching for those responses.
-- [ ] Record hosted verification for Customer Documents, detail navigation, CSS preload warnings, and the script CSP.
+- [x] Verify the hosted Documents empty state, detail navigation, and distinct script nonces across responses. The customer integration test covers the populated list and byte-for-byte download.
+- [x] Load the customer approval form on demand so viewer detail pages do not request its unused stylesheet.
