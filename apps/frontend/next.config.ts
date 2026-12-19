@@ -5,7 +5,7 @@ const backendOrigin = process.env.BETTER_AUTH_URL ?? "http://127.0.0.1:3001";
 const config: NextConfig = {
   poweredByHeader: false,
   // Collection draft requests can run up to the backend's 90-second upstream deadline.
-  experimental: { proxyTimeout: 100_000, inlineCss: true },
+  experimental: { proxyTimeout: 100_000 },
   async headers() {
     return [{ source: "/:path*", headers: [
       { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },

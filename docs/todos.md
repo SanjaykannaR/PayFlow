@@ -254,7 +254,7 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Label Overview CSV amounts in paise and distinguish invoice-based risk flags from saved portfolio assessments.
 - [x] Run the production build and typecheck. Verify headers, viewer controls, copy, and desktop and mobile layouts in Chromium against the synthetic demo data.
 - [x] List invoice attachments in Customer Documents and reuse the authorized invoice download route. Cover metadata, download integrity, and tenant isolation in the customer integration suite.
-- [x] Reduce workspace data round trips by fetching session and organization list together and using the validated team role directly. Disable speculative prefetches in the workspace and customer tabs and inline initial route styles.
+- [x] Reduce workspace data round trips by fetching session and organization list together and using the validated team role directly. Disable speculative prefetches in the workspace and customer tabs and use consistent stylesheet links across initial loads and client navigation.
 - [x] Enforce a per-response script nonce on rendered pages and disable shared caching for those responses.
 - [x] Verify the hosted Documents empty state, detail navigation, and distinct script nonces across responses. The customer integration test covers the populated list and byte-for-byte download.
 - [x] Separate the shared request form from Approval Center styles to avoid preloading that stylesheet on customer detail pages.
