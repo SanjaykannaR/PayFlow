@@ -1,65 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
-import { approvalPath, type ApprovalDetail } from "./approval-data";
+import { useState } from "react";
+import type { ApprovalDetail } from "./approval-data";
+import { useApprovalSubmit } from "./use-approval-submit";
 import styles from "./approvals.module.css";
 
-function useApprovalSubmit() {
-  const router = useRouter();
-  const retry = useRef<{ body: string; key: string } | null>(null);
-  const busy = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  async function submit(path: string, values: object, open = false) {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError("");
-    setNotice("");
-    const body = JSON.stringify(values);
-    if (retry.current?.body !== body) retry.current = { body, key: crypto.randomUUID() };
-    try {
-      const response = await fetch(path, { method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": retry.current.key }, body });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.message ?? "The approval could not be updated.");
-      retry.current = null;
-      if (open) router.push(approvalPath + "/" + result.approvalRequestId);
-      else setNotice(result.status === "approved" ? "Approved and queued for execution." : "Approval request updated.");
-      router.refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The approval could not be updated.");
-    } finally {
-      busy.current = false;
-      setPending(false);
-    }
-  }
-  return { submit, pending, error, notice };
-}
-
-export function NewRequest({ endpoint, resourceId, type }: {
-  endpoint: string; resourceId: string; type: "reminder" | "formal_communication" | "dispute_escalation" | "workflow";
-}) {
-  const { submit, pending, error } = useApprovalSubmit();
-  const note = type === "dispute_escalation" || type === "workflow";
-  const label = type === "dispute_escalation" ? "Request dispute escalation" : type === "workflow" ? "Request a collections pause" : "Review existing draft";
-
-  function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void submit(endpoint, { type, resourceId, ...(note ? { reason: String(form.get("reason")) } : {}) }, true);
-  }
-
-  const form = <form className={styles.form} onSubmit={create}>
-    {note && <label>Reason<textarea name="reason" required maxLength={500} rows={2} /></label>}
-    <button className="secondary w-fit" disabled={pending}>{note ? "Submit for approval" : label}</button>
-    {error && <p role="alert">{error}</p>}
-  </form>;
-  return note ? <details className={styles.stack}><summary className={styles.summary}>{label}</summary>{form}</details> : form;
-}
+export { NewRequest } from "./new-request";
 
 const labels = {
   approve: "Approve and queue", edit_approve: "Edit and approve", reject: "Reject",

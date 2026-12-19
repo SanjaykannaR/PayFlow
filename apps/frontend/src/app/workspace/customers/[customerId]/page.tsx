@@ -2,11 +2,12 @@ import Link from "next/link";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { backendQuery } from "../../../auth-server";
+import { NewRequest } from "../../approvals/new-request";
 import { displayDate, rupees, statusLabel } from "../../invoices/receivables";
 import { workspaceAccess } from "../../workspace-server";
 import { ProfileActions } from "../customer-manager";
 import { basisPercentage, customerPath, profileHref, tabs, type Contact, type Customer, type CustomerTab, type FinanceSummary } from "../customer-data";
-import { CustomerApprovalRequest, CustomerContacts, CustomerNoteForm, PromiseForm, PromiseOutcome } from "../profile-actions";
+import { CustomerContacts, CustomerNoteForm, PromiseForm, PromiseOutcome } from "../profile-actions";
 import styles from "../customers.module.css";
 
 type Entry = {
@@ -66,7 +67,7 @@ export default async function CustomerProfile({ params, searchParams }: {
     </header>
     {tab === "overview" && canManage && <ProfileActions organization={activeId} customer={customer} />}
     {tab === "overview" && canRequestApproval && customer.status === "active" && customer.collectionPreference === "email" &&
-      <CustomerApprovalRequest endpoint={"/api/v1/orgs/" + activeId + "/approval-requests"} resourceId={customer.id} type="workflow" />}
+      <NewRequest endpoint={"/api/v1/orgs/" + activeId + "/approval-requests"} resourceId={customer.id} type="workflow" />}
     <nav className={`surface ${styles.tabs}`} aria-label="Customer profile">
       {tabs.map(([key, title]) => <Link key={key} href={profileHref(customerId, key)} prefetch={false}
         aria-current={tab === key ? "page" : undefined}>{title}</Link>)}

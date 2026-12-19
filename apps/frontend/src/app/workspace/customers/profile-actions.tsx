@@ -1,17 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { parseRupees } from "../invoices/receivables";
 import { Feedback, useCustomerMutation } from "./customer-manager";
 import type { Contact } from "./customer-data";
 import styles from "./customers.module.css";
-
-export const CustomerApprovalRequest = dynamic(
-  () => import("../approvals/approval-controls").then((module) => module.NewRequest),
-  { ssr: false },
-);
 
 export function CustomerContacts({ prefix, contacts, manager }: { prefix: string; contacts: Contact[]; manager: boolean }) {
   const router = useRouter();
