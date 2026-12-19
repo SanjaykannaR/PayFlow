@@ -13,7 +13,7 @@ import styles from "../customers.module.css";
 type Entry = {
   id: string; invoiceId?: string; number?: string; dueDate?: string; date?: string; resolvedOn?: string; status?: string;
   amountPaise?: string; totalPaise?: string; balancePaise?: string; score?: number; level?: string; reasons?: string[];
-  reason?: string; note?: string; invoiceCount?: number; reversed?: boolean; subject?: string; recipient?: string; actor?: string; action?: string;
+  name?: string; reason?: string; note?: string; invoiceCount?: number; reversed?: boolean; subject?: string; recipient?: string; actor?: string; action?: string;
 };
 type Profile = {
   customer: Customer;
@@ -38,8 +38,9 @@ export default async function CustomerProfile({ params, searchParams }: {
   const active = tabs.find(([key]) => key === search.tab) ?? tabs[0];
   const [tab, label] = active;
   const prefix = `/api/v1/orgs/${activeId}/customers/${customerId}`;
-  const canReadCommunications = (await workspaceAccess("agents")).canManage;
-  const canRequestApproval = (await workspaceAccess("approvals")).canManage;
+  const [communications, approvals] = await Promise.all([workspaceAccess("agents"), workspaceAccess("approvals")]);
+  const canReadCommunications = communications.canManage;
+  const canRequestApproval = approvals.canManage;
   const restricted = tab === "communications" && !canReadCommunications;
   const query = new URLSearchParams({ tab });
   if (typeof search.page === "string") query.set("page", search.page);
@@ -68,7 +69,7 @@ export default async function CustomerProfile({ params, searchParams }: {
     {tab === "overview" && canRequestApproval && customer.status === "active" && customer.collectionPreference === "email" &&
       <NewRequest endpoint={"/api/v1/orgs/" + activeId + "/approval-requests"} resourceId={customer.id} type="workflow" />}
     <nav className={`surface ${styles.tabs}`} aria-label="Customer profile">
-      {tabs.map(([key, title]) => <Link key={key} href={profileHref(customerId, key)}
+      {tabs.map(([key, title]) => <Link key={key} href={profileHref(customerId, key)} prefetch={false}
         aria-current={tab === key ? "page" : undefined}>{title}</Link>)}
     </nav>
     <div className={styles.heading}><h2 className={styles.sectionTitle}>{label}</h2></div>
@@ -95,10 +96,13 @@ function FinancialCards({ summary }: { summary: FinanceSummary }) {
 
 function TabContent({ profile, tab, prefix, manager }: { profile: Profile; tab: CustomerTab; prefix: string; manager: boolean }) {
   const { customer, summary, items = [] } = profile;
-  if (tab === "documents") return <section className={styles.empty}>
-    <h3 className={styles.sectionTitle}>Documents unavailable</h3>
-    <p>Customer file storage and document access controls are under development.</p>
-  </section>;
+  if (tab === "documents") return items.length ? <ul className={`surface ${styles.panel} ${styles.records}`}>
+    {items.map((document) => <li key={`${document.invoiceId}/${document.id}`}>
+      <div><strong>{document.name}</strong><p className={styles.muted}>Invoice {document.number}</p></div>
+      <a className="secondary" aria-label={`Download ${document.name}`}
+        href={`/api/v1/orgs/${customer.organizationId}/invoices/${document.invoiceId}/documents/${document.id}`}>Download</a>
+    </li>)}
+  </ul> : <p className={styles.empty}>No invoice documents on this page. Attach files from the invoice workspace.</p>;
   if (tab === "overview" && summary) return <>
     <FinancialCards summary={summary} />
     <div className={styles.split}>

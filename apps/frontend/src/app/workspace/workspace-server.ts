@@ -10,22 +10,23 @@ type Identity = {
 };
 
 const workspaceIdentity = cache(async () => {
-  const response = await authQuery("get-session");
+  const [response, organizationResponse] = await Promise.all([
+    authQuery("get-session"),
+    authQuery("organization/list"),
+  ]);
   if (response.status === 401) redirect("/sign-in");
   if (!response.ok) throw new Error("Could not load your PayFlow session");
   const identity: Identity | null = await response.json();
   if (!identity) redirect("/sign-in");
 
-  const organizationResponse = await authQuery("organization/list");
   if (organizationResponse.status === 401) redirect("/sign-in");
   if (!organizationResponse.ok) throw new Error("Could not load your organizations");
   const organizations: Organization[] = await organizationResponse.json();
   const activeId = organizations.find(({ id }) => id === identity.session.activeOrganizationId)?.id;
-  const roleResponse = activeId ? await authQuery("organization/get-active-member-role") : null;
+  const roleResponse = activeId ? await backendQuery(`/api/v1/orgs/${activeId}/team/me`) : null;
   if (roleResponse?.status === 401) redirect("/sign-in");
   const membership: { role: string } | null = roleResponse?.ok ? await roleResponse.json() : null;
-  const validation = activeId ? await backendQuery(`/api/v1/orgs/${activeId}/team/me`) : null;
-  return { identity, organizations, activeId, role: validation?.ok ? membership?.role ?? "" : "" };
+  return { identity, organizations, activeId, role: membership?.role ?? "" };
 });
 
 export const workspaceAccess = cache(async (capability: Capability = "team") => {

@@ -253,4 +253,7 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Wrap customer detail tabs and payment columns on desktop, align dispute eligibility checkboxes, and mark the invoice register icon as decorative.
 - [x] Label Overview CSV amounts in paise and distinguish invoice-based risk flags from saved portfolio assessments.
 - [x] Run the production build and typecheck. Verify headers, viewer controls, copy, and desktop and mobile layouts in Chromium against the synthetic demo data.
-- [ ] Review Customer Documents, hosted detail-page latency, and Chromium CSS preload warnings. Evaluate a script-source CSP separately.
+- [x] List invoice attachments in Customer Documents and reuse the authorized invoice download route. Cover metadata, download integrity, and tenant isolation in the customer integration suite.
+- [x] Reduce workspace data round trips by fetching session and organization list together and using the validated team role directly. Disable speculative prefetches in the workspace and customer tabs and inline initial route styles.
+- [x] Enforce a per-response script nonce on rendered pages and disable shared caching for those responses.
+- [ ] Record hosted verification for Customer Documents, detail navigation, CSS preload warnings, and the script CSP.

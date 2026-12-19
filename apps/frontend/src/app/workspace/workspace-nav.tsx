@@ -26,7 +26,7 @@ function WorkspaceLink({ module, pathname, counts, onNavigate }: {
     : `item${count === 1 ? "" : "s"} to review`;
 
   return (
-    <Link href={href} aria-current={active ? "page" : undefined} onNavigate={onNavigate}
+    <Link href={href} prefetch={false} aria-current={active ? "page" : undefined} onNavigate={onNavigate}
       onKeyDown={(event) => {
         if (event.key === "Escape") event.currentTarget.dataset.hideTooltip = "true";
       }}

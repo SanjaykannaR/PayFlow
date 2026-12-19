@@ -204,6 +204,23 @@ test("customer API scopes reads and writes to current tenant membership", async 
     const promise = await (await call(`${detail}/promises`, 201, { method: "POST",
       body: { dueDate: date(-1), amountPaise: "5000" } })).json();
     const payments = await (await call(`${detail}/profile?tab=payments`, 200)).json();
+    const invoice = `${invoicePath}/${invoiceIds[0]}`;
+    const pdf = await call(`${invoice}/pdf`, 200);
+    const bytes = await pdf.arrayBuffer();
+    const form = new FormData();
+    form.set("file", new Blob([bytes], { type: "application/pdf" }), "synthetic-customer-invoice.pdf");
+    const upload = await fetch(new URL(`${invoice}/documents`, origin), {
+      method: "POST", headers: { Cookie: owner.cookie, Origin: origin }, body: form,
+    });
+    assert.equal(upload.status, 201, await upload.clone().text());
+    const document = await upload.json();
+    const documents = await (await call(`${detail}/profile?tab=documents`, 200, { cookie: staff.cookie })).json();
+    assert.equal(documents.total, 1);
+    assert.deepEqual(documents.items.map(({ id, invoiceId, name }) => [id, invoiceId, name]),
+      [[document.id, invoiceIds[0], "synthetic-customer-invoice.pdf"]]);
+    const download = await call(`${invoice}/documents/${document.id}`, 200, { cookie: staff.cookie });
+    assert.deepEqual(await download.arrayBuffer(), bytes);
+    await call(`${otherDetail}/profile?tab=documents`, 404);
     assert.deepEqual(payments.items.map(({ amountPaise, invoiceCount }) => [amountPaise, invoiceCount]), [["13001", 2]]);
     const profile = await (await call(`${detail}/profile`, 200)).json();
     assert.equal(profile.contacts[0].name, "Finance Desk");

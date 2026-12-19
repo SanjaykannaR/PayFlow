@@ -166,6 +166,9 @@ export async function profileContent(tx: Transaction, org: string, id: string,
               join own_invoices i on r.organization_id=i.organization_id and r.invoice_id=i.id
           ))) and (${manager} or a.action not in ('customer.note_added','customer.contact_changed'))
       `, sql`d.date desc,d.id`, page, prefix);
-    case "documents": return { available: false };
+    case "documents":
+      return paged(tx, sql`select d.id,d.invoice_id as "invoiceId",i.number,d.name,d.created_at as date
+        from own_invoices i join payflow.invoice_documents d
+          on d.organization_id=i.organization_id and d.invoice_id=i.id`, sql`d.date desc,d.id,d."invoiceId"`, page, prefix);
   }
 }

@@ -1,4 +1,5 @@
 export type Customer = {
+  organizationId: string;
   id: string; name: string; companyName: string | null; contactPerson: string | null; email: string | null;
   phone: string | null; gstin: string | null; billingAddress: string | null; paymentTermsDays: number | null;
   creditLimitPaise: string | null; collectionPreference: "email" | "paused"; status: "active" | "archived";
