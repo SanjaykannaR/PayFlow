@@ -258,3 +258,11 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Enforce a per-response script nonce on rendered pages and disable shared caching for those responses.
 - [x] Verify the hosted Documents empty state, detail navigation, and distinct script nonces across responses. The customer integration test covers the populated list and byte-for-byte download.
 - [x] Separate the shared request form from Approval Center styles to avoid preloading that stylesheet on customer detail pages.
+
+### Final live QA for `e13ddac`
+
+- [x] Render marked frontend revision `e13ddac` live. Playwright signed in as the synthetic viewer and navigated through Overview, the customer directory, and the customer detail page. [Live PayFlow AI on Render](https://payflow-contest-web.onrender.com/sign-in)
+- [x] Customer Documents returned an empty list for the demo customer and displayed the empty state. CI verified a populated list, a byte-for-byte attachment download, and tenant isolation.
+- [x] The first sampled customer detail response started in 1.38 seconds, compared with 1.94 seconds before the fixes. This smoke test sampled one customer route.
+- [x] Chromium recorded zero unused CSS preload warnings and zero CSP violations in the tested flow. Separate page responses returned distinct script nonces and included `Cache-Control: private, no-store`.
+- [x] GitHub Actions passed for `e13ddac` before and after merging. [Deployment branch CI #47](https://github.com/SanjaykannaR/PayFlow/actions/runs/50445999801) · [Main CI #48](https://github.com/SanjaykannaR/PayFlow/actions/runs/50446279199)
