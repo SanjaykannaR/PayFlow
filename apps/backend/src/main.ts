@@ -74,6 +74,9 @@ async function bootstrap() {
       clientAddress:typeof headers["x-forwarded-for"]==="string"?headers["x-forwarded-for"].split(",")[0].trim().slice(0,64):undefined}};
     auditContext.run(audit,()=>permissionContext.run({ org: decodeURIComponent(match[1]).toLowerCase(), capability: routeCapability(decodeURIComponent(path)) }, next));
   });
+  app.getHttpAdapter().getInstance().get("/api/auth/providers", (_request: unknown, response: { json(value: unknown): void }) => {
+    response.json({ google: identity.googleEnabled });
+  });
   app.getHttpAdapter().getInstance().all("/api/auth/*path", toNodeHandler(auth));
   app.enableShutdownHooks();
   app.setGlobalPrefix("api/v1");

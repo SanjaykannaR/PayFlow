@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { submitAuth } from "../auth-request";
 import styles from "./shell.module.css";
@@ -8,7 +9,7 @@ import styles from "./shell.module.css";
 export type Organization = { id: string; name: string };
 
 export function WorkspaceControls({ organizations, activeId, name, email, emailVerified, canInvite,
-  allowOrganizationCreation, identityEmailEnabled }: {
+  allowOrganizationCreation, identityEmailEnabled, googleEnabled }: {
   organizations: Organization[];
   activeId: string;
   name: string;
@@ -17,6 +18,7 @@ export function WorkspaceControls({ organizations, activeId, name, email, emailV
   canInvite: boolean;
   allowOrganizationCreation: boolean;
   identityEmailEnabled: boolean;
+  googleEnabled: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -82,6 +84,7 @@ export function WorkspaceControls({ organizations, activeId, name, email, emailV
             <p className="text-xs font-semibold text-slate-600">Signed in as</p>
             <p className="text-sm font-semibold" translate="no">{email}</p>
           </div>
+          {googleEnabled && <Link href="/account/sign-in-methods" prefetch={false} className={styles.settingLink}>Sign-in methods</Link>}
           {allowOrganizationCreation && <button type="button" className={styles.settingLink} disabled={pending} onClick={() => setCreating(!creating)}>
             {creating ? "Cancel" : "Create Organization"}
           </button>}

@@ -1,4 +1,14 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
+
+export const googleSignInAvailable = cache(async () => {
+  try {
+    const response = await authQuery("providers");
+    return response.ok && (await response.json()).google === true;
+  } catch {
+    return false;
+  }
+});
 
 export async function authQuery(path: string) {
   return backendQuery(`/api/auth/${path}`);

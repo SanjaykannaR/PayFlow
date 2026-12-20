@@ -47,6 +47,8 @@ jobs:
           export BETTER_AUTH_URL=http://127.0.0.1:3001
           export FRONTEND_ORIGIN=http://127.0.0.1:3000
           export TEST_FRONTEND_URL="$FRONTEND_ORIGIN"
+          export GOOGLE_CLIENT_ID=payflow-ci-only.apps.googleusercontent.com
+          export GOOGLE_CLIENT_SECRET=payflow-ci-only
           export PAYFLOW_TEST_OVERVIEW_BROWSER=1
           export PAYFLOW_TEST_CUSTOMER_BROWSER=1
           export PAYFLOW_TEST_INVOICE_BROWSER=1

@@ -19,3 +19,11 @@ Names are trimmed and limited to 160 characters. Slugs use lowercase alphanumeri
 Registration sends a verification link. A signed-in user can request another from the workspace or invitation screen. Owners and admins can invite members from the workspace. The SMTP message links to the frontend, where the invitee signs in and accepts after verifying the email address that matches the invitation. Invitations expire after 48 hours. If SMTP fails after an invitation is saved, the invite form can resend the pending invitation using Better Auth's `resend` option.
 
 When the first tenant job processor is implemented, it must resolve the persisted actor's current role using both the tenant and user IDs at execution, and deny the job if membership or permission has been revoked.
+
+## Google sign-in configuration
+
+PayFlow enables Google only when the backend receives both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Register a Google Web application with the exact callback `FRONTEND_ORIGIN/api/auth/callback/google`. The Render callback is `https://payflow-contest-web.onrender.com/api/auth/callback/google`. Enter secrets in the backend service environment and deploy the backend and frontend. Apple remains disabled.
+
+Existing users sign in with their password and use **Sign-in methods** in the workspace account menu to connect a Google account with a matching email. Better Auth disables implicit linking. In closed-signup environments Google cannot register new users. Organization membership and invited-email verification still apply. The synthetic demo accounts continue to use their existing passwords.
+
+CI uses disposable OAuth configuration to verify the authorization redirect through Next.js and the protected connection endpoint. Real consent and callback completion require registered Google credentials and an authorized test account.

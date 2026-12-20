@@ -32,6 +32,10 @@ export function createIdentity() {
 
   const origin = new URL(BETTER_AUTH_URL).origin;
   const frontendOrigin = new URL(process.env.FRONTEND_ORIGIN ?? "http://localhost:3000").origin;
+  const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const googleEnabled = Boolean(googleClientId && googleClientSecret);
+  const disableSignUp = process.env.PAYFLOW_DISABLE_SIGNUP === "1";
   const sendMail = createIdentityMailer();
   const pool = new Pool({ connectionString: DATABASE_URL, options: "-c search_path=payflow" });
   const auth = betterAuth({
@@ -40,7 +44,15 @@ export function createIdentity() {
     trustedOrigins: [frontendOrigin],
     secret: BETTER_AUTH_SECRET,
     database: pool,
-    emailAndPassword: { enabled: true, minPasswordLength: 12, disableSignUp: process.env.PAYFLOW_DISABLE_SIGNUP === "1" },
+    emailAndPassword: { enabled: true, minPasswordLength: 12, disableSignUp },
+    socialProviders: googleClientId && googleClientSecret ? {
+      google: { clientId: googleClientId, clientSecret: googleClientSecret, disableSignUp, includeGrantedScopes: false,
+        redirectURI: new URL("/api/auth/callback/google", frontendOrigin).href },
+    } : {},
+    account: {
+      encryptOAuthTokens: true,
+      accountLinking: { disableImplicitLinking: true, allowDifferentEmails: false },
+    },
     databaseHooks: {
       session: {
         create: { after: async (session) => {
@@ -117,5 +129,5 @@ export function createIdentity() {
     })],
   });
 
-  return { auth, pool, trustedOrigins: [origin, frontendOrigin] };
+  return { auth, pool, googleEnabled, trustedOrigins: [origin, frontendOrigin] };
 }

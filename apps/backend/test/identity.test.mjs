@@ -45,6 +45,37 @@ function sessionCookie(response) {
   return value;
 }
 
+test("Google uses the browser-facing callback and Apple stays disabled", {
+  skip: !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET,
+}, async () => {
+  const frontend = process.env.FRONTEND_ORIGIN ?? "http://localhost:3000";
+  const target = process.env.TEST_FRONTEND_URL ?? baseUrl;
+  const providers = await fetch(new URL("/api/auth/providers", target));
+  assert.deepEqual(await providers.json(), { google: true });
+  const callbackURL = new URL("/invite/synthetic-invitation", frontend).href;
+  const body = { provider: "google", callbackURL, disableRedirect: true };
+  const response = await fetch(new URL("/api/auth/sign-in/social", target), {
+    method: "POST", headers: { Origin: frontend, "Content-Type": "application/json" },
+    body: JSON.stringify(body), redirect: "manual",
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const { url } = await response.json();
+  const destination = new URL(url);
+  assert.equal(destination.origin, "https://accounts.google.com");
+  assert.equal(destination.searchParams.get("redirect_uri"), new URL("/api/auth/callback/google", frontend).href);
+  assert.equal(destination.searchParams.get("code_challenge_method"), "S256");
+  assert.ok(destination.searchParams.get("state"));
+  assert.ok(response.headers.getSetCookie().length, "Expected OAuth state cookie through the proxy");
+  assert.equal((await request("link-social", { body })).status, 401);
+  assert.equal((await request("sign-in/social", { body: { ...body, provider: "apple" } })).status, 404);
+  if (process.env.TEST_FRONTEND_URL) {
+    const html = await (await fetch(new URL("/sign-in", target))).text();
+    assert.match(html, /Continue with Google/);
+    assert.match(html, /autocomplete="current-password"/i);
+    assert.doesNotMatch(html, /Sign in with Apple/i);
+  }
+});
+
 test("email registration, session lookup, sign-out, and sign-in", async () => {
   assert.ok(process.env.DATABASE_URL, "Use a local or CI test database");
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -73,6 +104,12 @@ test("email registration, session lookup, sign-out, and sign-in", async () => {
     const login = await request("sign-in/email", { body: { email, password } });
     assert.equal(login.status, 200);
     assert.notEqual(sessionCookie(login), cookie);
+    if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+      const link = await request("link-social", { cookie: sessionCookie(login),
+        body: { provider: "google", disableRedirect: true } });
+      assert.equal(link.status, 200, await link.clone().text());
+      assert.equal(new URL((await link.json()).url).origin, "https://accounts.google.com");
+    }
   } finally {
     try {
       await pool.query('DELETE FROM payflow."user" WHERE email = $1', [email]);

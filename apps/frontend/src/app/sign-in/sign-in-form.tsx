@@ -2,15 +2,31 @@
 
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { submitAuth } from "../auth-request";
+import { continueWithGoogle, submitAuth } from "../auth-request";
 import { Brand } from "../brand";
 import styles from "./sign-in.module.css";
 
-export default function SignInForm({ allowSignup }: { allowSignup: boolean }) {
+export default function SignInForm({ allowSignup, googleEnabled, invitation, googleError }: {
+  allowSignup: boolean; googleEnabled: boolean; invitation?: string; googleError: boolean;
+}) {
   const [register, setRegister] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [googlePending, setGooglePending] = useState(false);
+  const [error, setError] = useState(googleError
+    ? "Google sign-in could not finish. If you already have a PayFlow account, sign in with your password and connect Google under Sign-in methods." : "");
+  const callback = invitation ? `/invite/${invitation}` : "/workspace";
+
+  async function google() {
+    setGooglePending(true);
+    setError("");
+    try {
+      await continueWithGoogle("sign-in/social", callback, invitation ? `/sign-in?invitation=${invitation}` : "/sign-in");
+    } catch {
+      setError("Google sign-in could not start. Try again or use your password.");
+      setGooglePending(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -20,8 +36,7 @@ export default function SignInForm({ allowSignup }: { allowSignup: boolean }) {
     const fields = new FormData(event.currentTarget);
     try {
       await submitAuth(register ? "sign-up/email" : "sign-in/email", Object.fromEntries(fields));
-      const invitation = new URLSearchParams(window.location.search).get("invitation");
-      window.location.assign(invitation ? `/invite/${encodeURIComponent(invitation)}` : "/workspace");
+      window.location.assign(callback);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The request failed. Try again.");
       setPending(false);
@@ -59,12 +74,14 @@ export default function SignInForm({ allowSignup }: { allowSignup: boolean }) {
           </div>
           {register && <p className={styles.help} id="password-help">Use at least 12 characters.</p>}
           {error && <p role="alert" className={styles.error}>{error}</p>}
-          <button className={`primary ${styles.submit}`} disabled={pending}>
+          <button className={`primary ${styles.submit}`} disabled={pending || googlePending}>
             {pending ? (register ? "Creating Account…" : "Signing In…") : (register ? "Create Account" : "Sign In")}
             {pending ? <LoaderCircle className={styles.spinner} aria-hidden="true" size={18} /> : <ArrowRight aria-hidden="true" size={18} />}
           </button>
         </form>
-        {allowSignup && <button type="button" className={styles.switch} disabled={pending}
+        {!register && googleEnabled && <button type="button" className="secondary" disabled={pending || googlePending}
+          onClick={() => void google()}>{googlePending ? "Connecting to Google…" : "Continue with Google"}</button>}
+        {allowSignup && <button type="button" className={styles.switch} disabled={pending || googlePending}
           onClick={() => { setRegister(!register); setPasswordVisible(false); setError(""); }}>
           {register ? "Back to Sign In" : "Create an Account"}
         </button>}
