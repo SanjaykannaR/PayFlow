@@ -266,3 +266,10 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] The first sampled customer detail response started in 1.38 seconds, compared with 1.94 seconds before the fixes. This smoke test sampled one customer route.
 - [x] Chromium recorded zero unused CSS preload warnings and zero CSP violations in the tested flow. Separate page responses returned distinct script nonces and included `Cache-Control: private, no-store`.
 - [x] GitHub Actions passed for `e13ddac` before and after merging. [Deployment branch CI #47](https://github.com/SanjaykannaR/PayFlow/actions/runs/50445999801) · [Main CI #48](https://github.com/SanjaykannaR/PayFlow/actions/runs/50446279199)
+
+### Google sign-in button release for `6f32802`
+
+- [x] Redesign **Continue with Google** as a full-width button aligned with password sign-in. Add the official Google mark, an “or” divider, visible keyboard focus, and a pending state during OAuth handoff.
+- [x] Verify the live sign-in page at 1440 px and 375 px. Chromium confirmed the logo loaded, the buttons aligned, keyboard focus was visible, and the page had no horizontal overflow. [Live PayFlow sign-in](https://payflow-contest-web.onrender.com/sign-in)
+- [x] Complete a fresh Google sign-in with a linked Viewer account and verify that it opens Receivables Overview in the synthetic workspace. The public signup control remained hidden. [Live workspace](https://payflow-contest-web.onrender.com/workspace)
+- [x] Verify GitHub Actions on the deployment branch and `main`, and confirm Render activated frontend revision `6f32802`. [Deployment branch CI #53](https://github.com/SanjaykannaR/PayFlow/actions/runs/50585781715) · [Main CI #54](https://github.com/SanjaykannaR/PayFlow/actions/runs/50586088528) · [Render frontend deploy](https://dashboard.render.com/web/srv-dcht6r1ksfps73ades00/deploys/dep-dcjmf1qfngtc73ebu60g)
