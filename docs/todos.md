@@ -273,3 +273,8 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Verify the live sign-in page at 1440 px and 375 px. Chromium confirmed the logo loaded, the buttons aligned, keyboard focus was visible, and the page had no horizontal overflow. [Live PayFlow sign-in](https://payflow-contest-web.onrender.com/sign-in)
 - [x] Complete a fresh Google sign-in with a linked Viewer account and verify that it opens Receivables Overview in the synthetic workspace. The public signup control remained hidden. [Live workspace](https://payflow-contest-web.onrender.com/workspace)
 - [x] Verify GitHub Actions on the deployment branch and `main`, and confirm Render activated frontend revision `6f32802`. [Deployment branch CI #53](https://github.com/SanjaykannaR/PayFlow/actions/runs/50585781715) · [Main CI #54](https://github.com/SanjaykannaR/PayFlow/actions/runs/50586088528) · [Render frontend deploy](https://dashboard.render.com/web/srv-dcht6r1ksfps73ades00/deploys/dep-dcjmf1qfngtc73ebu60g)
+
+### Final contest submission
+
+- [x] Save the [paste-ready contest submission](contest/submission.md) with the live demo, repository link, five-minute walkthrough, and Codex contribution disclosure.
+- [x] Verify that commit `3a3477b` passed CI on `main`. [GitHub Actions Baseline checks #58](https://github.com/SanjaykannaR/PayFlow/actions/runs/50587463098)
