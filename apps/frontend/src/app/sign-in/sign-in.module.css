@@ -108,6 +108,39 @@
 .help { color: var(--color-muted); font-size: 0.82rem; }
 .error { color: #a21c4a; font-size: 0.85rem; }
 .submit { min-height: 2.72rem; justify-content: space-between; }
+.socialSignIn { display: grid; gap: 0.85rem; margin-top: 1rem; }
+.socialDivider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+.socialDivider::before,
+.socialDivider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--color-line);
+  content: "";
+}
+.googleButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #747775;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1f1f1f;
+  font: 500 14px/20px "Google Sans", Roboto, Arial, sans-serif;
+}
+.googleButton:hover:not(:disabled) { background: #f8faff; }
+.googleButton:active:not(:disabled) { background: #edf1fc; }
+.googleButton[aria-busy="true"] { cursor: progress; }
+.googleMark { flex: none; object-fit: contain; }
 .spinner { animation: spin 650ms linear infinite; }
 .switch { margin-top: 0.8rem; min-height: 2.25rem; color: var(--color-brand-hover); font-size: 0.85rem; font-weight: 620; }
 .switch:hover { text-decoration: underline; }

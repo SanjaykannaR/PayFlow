@@ -1,9 +1,11 @@
 "use client";
 
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { continueWithGoogle, submitAuth } from "../auth-request";
 import { Brand } from "../brand";
+import googleMark from "./google-mark.png";
 import styles from "./sign-in.module.css";
 
 export default function SignInForm({ allowSignup, googleEnabled, invitation, googleError }: {
@@ -79,8 +81,16 @@ export default function SignInForm({ allowSignup, googleEnabled, invitation, goo
             {pending ? <LoaderCircle className={styles.spinner} aria-hidden="true" size={18} /> : <ArrowRight aria-hidden="true" size={18} />}
           </button>
         </form>
-        {!register && googleEnabled && <button type="button" className="secondary" disabled={pending || googlePending}
-          onClick={() => void google()}>{googlePending ? "Connecting to Google…" : "Continue with Google"}</button>}
+        {!register && googleEnabled && <div className={styles.socialSignIn}>
+          <div className={styles.socialDivider} aria-hidden="true">or</div>
+          <button type="button" className={styles.googleButton} disabled={pending || googlePending}
+            aria-busy={googlePending} onClick={() => void google()}>
+            {googlePending
+              ? <LoaderCircle className={styles.spinner} size={18} aria-hidden="true" />
+              : <Image className={styles.googleMark} src={googleMark} width={18} height={18} alt="" loading="eager" unoptimized />}
+            <span>{googlePending ? "Connecting to Google…" : "Continue with Google"}</span>
+          </button>
+        </div>}
         {allowSignup && <button type="button" className={styles.switch} disabled={pending || googlePending}
           onClick={() => { setRegister(!register); setPasswordVisible(false); setError(""); }}>
           {register ? "Back to Sign In" : "Create an Account"}
