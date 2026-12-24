@@ -24,6 +24,8 @@ The first release focuses on INR invoices, manual payment recording, and email r
 
 ## Planned demo workflow
 
+[Watch the full PayFlow AI demo (MP4)](payflow-full-demo.mp4).
+
 1. A finance user issues an invoice, then records a partial payment.
 2. The invoice detail and dashboard reflect the remaining balance. The user can see the factors behind the customer's risk score and how outstanding invoices contribute to projected receipts.
 3. The collection agent uses authorized invoice and customer context to draft a reminder.

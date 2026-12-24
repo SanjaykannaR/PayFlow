@@ -2,6 +2,7 @@
 
 - [Live demo](https://payflow-contest-web.onrender.com/sign-in)
 - [GitHub repository](https://github.com/SanjaykannaR/PayFlow)
+- [Full demo video (MP4)](../../payflow-full-demo.mp4)
 
 ## Project overview
 
