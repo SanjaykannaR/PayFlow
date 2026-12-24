@@ -286,3 +286,4 @@ See the contracts for [Customer 360](architecture/customers.md#customer-360), [e
 - [x] Verify the Viewer sidebar on the live desktop and mobile layouts. Verify that the live Owner sidebar shows **Team Management**, **Audit Logs**, and **Settings**.
 - [x] Confirm CI passed and Render activated frontend revision `2ab41f5`. [Deployment branch CI #63](https://github.com/SanjaykannaR/PayFlow/actions/runs/51507840374) · [Main CI #64](https://github.com/SanjaykannaR/PayFlow/actions/runs/51508257263) · [Render frontend deploy](https://dashboard.render.com/web/srv-dcht6r1ksfps73ades00/deploys/dep-dcm9riu8bjmc73fhmo6g)
 - [x] Add the [full demo video](../payflow-full-demo.mp4) to the repository.
+- [x] Verify that commit `6b8ff4e` passed CI on `main`. [GitHub Actions Baseline checks #66](https://github.com/SanjaykannaR/PayFlow/actions/runs/51509645736)
