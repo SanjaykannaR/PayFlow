@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brand } from "../brand";
 import { allows } from "@payflow/db/permissions";
-import { workspaceGroups, workspaceHref, workspaceModules, type WorkspaceModule } from "./workspace-modules";
+import { workspaceGroups, workspaceHref, type WorkspaceModule } from "./workspace-modules";
 import styles from "./shell.module.css";
 
 type Counts = { actionCenter: number | null; approvals: number | null } | null;
@@ -48,9 +48,8 @@ function WorkspaceNav({ counts, role, onNavigate }: { counts: Counts; role:strin
   const canSee = (module: WorkspaceModule) => !module.access || allows(role, module.access);
   const groups = workspaceGroups.map((group) => ({
     label: group.label,
-    modules: group.modules.filter((module) => module.placement !== "footer" && canSee(module)),
+    modules: group.modules.filter(canSee),
   })).filter((group) => group.modules.length > 0);
-  const footer = workspaceModules.filter((module) => module.placement === "footer" && canSee(module));
   return (
     <nav className={styles.navigation} aria-label="Workspace">
       <div className={styles.navGroups}>
@@ -67,11 +66,6 @@ function WorkspaceNav({ counts, role, onNavigate }: { counts: Counts; role:strin
           </div>
         ))}
       </div>
-      {footer.length > 0 && <div className={styles.navFooter}>
-        {footer.map((module) => (
-          <WorkspaceLink key={module.slug} module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
-        ))}
-      </div>}
     </nav>
   );
 }

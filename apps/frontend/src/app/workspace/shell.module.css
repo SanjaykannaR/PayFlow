@@ -73,12 +73,6 @@
   overscroll-behavior: contain;
   padding: 0.85rem 0.65rem;
 }
-.navFooter {
-  flex: none;
-  border-top: 1px solid var(--color-line);
-  padding: 0.5rem 0.65rem max(0.5rem, env(safe-area-inset-bottom));
-}
-.navGroup:last-child { margin-top: auto; }
 .navHeading {
   padding: 0.22rem 0.58rem 0.35rem;
   color: var(--color-muted);

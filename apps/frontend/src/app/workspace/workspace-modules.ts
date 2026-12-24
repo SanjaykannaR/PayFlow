@@ -11,7 +11,6 @@ export type WorkspaceModule = {
   icon: LucideIcon;
   access?: Capability;
   badge?: "actionCenter" | "approvals";
-  placement?: "footer";
   description?: string;
   existingPage?: { href: string; label: string };
 };
@@ -41,7 +40,7 @@ export const workspaceGroups: { label: string; modules: WorkspaceModule[] }[] = 
   { label: "Administration", modules: [
     { slug: "team-management", label: "Team Management", icon: UsersRound, access: "team" },
     { slug: "audit-logs", label: "Audit Logs", icon: History, access: "audit" },
-    { slug: "settings", label: "Settings", icon: Settings, access: "settings", placement: "footer",
+    { slug: "settings", label: "Settings", icon: Settings, access: "settings",
       description: "Organization profile, invoice, collection and risk settings" },
   ] },
 ];
