@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { ApprovalService } from "../dist/modules/approvals/approval-service.js";
 import { decisionInput } from "../dist/modules/approvals/approval-service.js";
@@ -173,6 +174,14 @@ test("an eligible reminder saved before the Approval Center can be reviewed and 
     return "sent";
   });
   await adapter.process({ organizationId: org.id, deliveryId: queued.deliveryId });
-  await worker.runDue();
-  assert.equal((await detail(id)).status, "executed");
+  const deadline = Date.now() + 5_000;
+  let approval;
+  do {
+    // The Redis worker can claim the same delivery before the test adapter.
+    await worker.runDue();
+    approval = await detail(id);
+    if (approval.status !== "executing") break;
+    await delay(50);
+  } while (Date.now() < deadline);
+  assert.equal(approval.status, "executed");
 }));
