@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brand } from "../brand";
-import { allows, type Capability } from "@payflow/db/permissions";
+import { allows } from "@payflow/db/permissions";
 import { workspaceGroups, workspaceHref, workspaceModules, type WorkspaceModule } from "./workspace-modules";
 import styles from "./shell.module.css";
 
@@ -45,14 +45,20 @@ function WorkspaceLink({ module, pathname, counts, onNavigate }: {
 
 function WorkspaceNav({ counts, role, onNavigate }: { counts: Counts; role:string; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const canSee = (module: WorkspaceModule) => !module.access || allows(role, module.access);
+  const groups = workspaceGroups.map((group) => ({
+    label: group.label,
+    modules: group.modules.filter((module) => module.placement !== "footer" && canSee(module)),
+  })).filter((group) => group.modules.length > 0);
+  const footer = workspaceModules.filter((module) => module.placement === "footer" && canSee(module));
   return (
     <nav className={styles.navigation} aria-label="Workspace">
       <div className={styles.navGroups}>
-        {workspaceGroups.map((group) => (
+        {groups.map((group) => (
           <div className={styles.navGroup} key={group.label}>
             <h2 className={styles.navHeading}>{group.label}</h2>
             <ul className={styles.navList}>
-              {group.modules.filter((module) => module.placement !== "footer" && (!module.access || allows(role,module.access as Capability))).map((module) => (
+              {group.modules.map((module) => (
                 <li key={module.slug}>
                   <WorkspaceLink module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
                 </li>
@@ -61,11 +67,11 @@ function WorkspaceNav({ counts, role, onNavigate }: { counts: Counts; role:strin
           </div>
         ))}
       </div>
-      <div className={styles.navFooter}>
-        {workspaceModules.filter((module) => module.placement === "footer" && (!module.access || allows(role,module.access as Capability))).map((module) => (
+      {footer.length > 0 && <div className={styles.navFooter}>
+        {footer.map((module) => (
           <WorkspaceLink key={module.slug} module={module} pathname={pathname} counts={counts} onNavigate={onNavigate} />
         ))}
-      </div>
+      </div>}
     </nav>
   );
 }

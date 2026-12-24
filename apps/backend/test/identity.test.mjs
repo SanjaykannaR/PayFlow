@@ -180,6 +180,7 @@ test("frontend protects the workspace and persists organization selection throug
       const html = await authenticated.text();
       assert.ok(html.includes(slugs[1]));
       assert.ok(html.includes("Invite a member"));
+      assert.match(html, />Administration<\/h2>/);
       for (const slug of ["action-center", "payments", "reconciliation", "ai-collection", "risk-intelligence",
         "workflows", "approvals", "cash-flow", "disputes", "reports", "team-management", "audit-logs", "settings"]) {
         assert.ok(html.includes(`href="/workspace/${slug}"`), `Missing navigation link for ${slug}`);
@@ -196,6 +197,14 @@ test("frontend protects the workspace and persists organization selection throug
       assert.equal((await modulePage("unknown-module")).status, 404);
       assert.ok(html.includes(`selected="" value="${organizations[0].id}"`) ||
         html.includes(`value="${organizations[0].id}" selected=""`));
+
+      await pool.query('UPDATE payflow.member SET role = $1 WHERE "organizationId" = $2', ["viewer", organizations[0].id]);
+      const viewer = await workspace(cookie);
+      assert.equal(viewer.status, 200);
+      const viewerHtml = await viewer.text();
+      assert.doesNotMatch(viewerHtml, />Administration<\/h2>/);
+      assert.doesNotMatch(viewerHtml, /href="\/workspace\/(team-management|audit-logs|settings)"/);
+      assert.match(viewerHtml, /href="\/workspace\/reports"/);
 
       assert.equal((await proxy("sign-out", {}, cookie)).status, 200);
       assert.equal((await workspace(cookie)).status, 307);
